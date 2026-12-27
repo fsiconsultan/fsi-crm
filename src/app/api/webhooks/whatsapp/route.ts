@@ -45,7 +45,15 @@ export async function POST(request: Request) {
     after(async () => {
       const notifier = notifierFromEnv(admin)
       const booking = siteVisitBooking(new URL(request.url).origin)
-      const deps = { store, api: cloudApiFromEnv(), model: openAiModelFromEnv(), now: () => new Date(), notifier, deadline, booking }
+      const isAutoChatEnabled = async () => {
+        const { data, error } = await admin.from("ai_chat_settings").select("enabled").eq("id", 1).maybeSingle()
+        if (error) {
+          console.error("Could not read WhatsApp auto chat setting", error)
+          return false
+        }
+        return data?.enabled === true
+      }
+      const deps = { store, api: cloudApiFromEnv(), model: openAiModelFromEnv(), isAutoChatEnabled, now: () => new Date(), notifier, deadline, booking }
       for (const item of pending) {
         // The customer's answer comes first; the staff notification follows it.
         await answerInbound(item, deps)

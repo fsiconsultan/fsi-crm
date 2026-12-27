@@ -1,8 +1,8 @@
 import { LEAD_STATUSES, isLeadStatus, type LeadStatus } from "@/lib/leads/status"
 import type { Tables } from "@/lib/supabase/database.types"
 
-// Settings for the AI auto chat (website and WhatsApp). Stored only: nothing
-// reads them to answer customers until OpenAI and WhatsApp are connected.
+// Settings for the AI auto chat. The WhatsApp webhook reads the enabled switch
+// before starting an AI reply and again before sending it.
 // Shared by the page, the server actions and the browser upload, so no
 // server-only imports here.
 
@@ -17,7 +17,7 @@ export type KnowledgeSource = Pick<
 >
 
 export const AI_CHAT_PAGE_META =
-  "Admin and Developer only. Saved here for the AI that will answer website and WhatsApp chats."
+  "Admin and Developer only. The Auto chat switch controls WhatsApp AI replies."
 
 export const TONES = [
   { value: "professional", label: "Professional" },

@@ -50,6 +50,35 @@ function deps(db: ReturnType<typeof createMemoryStore>, model: ReplyDeps["model"
 }
 
 describe("AI reply", () => {
+  it("stores incoming messages but makes no model call when auto chat is off", async () => {
+    const db = createMemoryStore()
+    const pending = await receive(db)
+    const { model, calls } = fakeModel([{ content: "Never send this." }])
+    const { api, sent } = fakeApi()
+
+    expect(await answerInbound(pending, { ...deps(db, model, api), isAutoChatEnabled: async () => false })).toBe("skipped_disabled")
+    expect(calls).toHaveLength(0)
+    expect(sent).toHaveLength(0)
+    expect(db.messages.at(-1)).toMatchObject({ direction: "inbound" })
+    expect(db.conversations[0]).toMatchObject({ mode: "human", taken_over_by: null, ai_pending_since: null })
+  })
+
+  it("does not send a reply if auto chat is switched off during model work", async () => {
+    const db = createMemoryStore()
+    const pending = await receive(db)
+    let enabled = true
+    const { model, calls } = fakeModel([async () => {
+      enabled = false
+      return { content: "Never send this." }
+    }])
+    const { api, sent } = fakeApi()
+
+    expect(await answerInbound(pending, { ...deps(db, model, api), isAutoChatEnabled: async () => enabled })).toBe("skipped_disabled")
+    expect(calls).toHaveLength(1)
+    expect(sent).toHaveLength(0)
+    expect(db.conversations[0]).toMatchObject({ mode: "human", ai_pending_since: null })
+  })
+
   it("answers a customer in bot mode and records the reply as sent", async () => {
     const db = createMemoryStore()
     const pending = await receive(db)
