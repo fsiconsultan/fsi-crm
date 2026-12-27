@@ -13,6 +13,9 @@ export type ReplyDeps = {
   api: CloudApi
   // null until OPENAI_API_KEY and OPENAI_MODEL are set.
   model: ChatModel | null
+  // The global switch is read at run start and again just before sending.
+  // Missing or unreadable settings must never authorize a paid AI reply.
+  isAutoChatEnabled?: () => Promise<boolean>
   now: () => Date
   // null until VAPID is configured.
   notifier?: Notifier | null
@@ -31,6 +34,7 @@ export type ReplyOutcome =
   | "sent"
   | "send_failed"
   | "skipped_human_mode"
+  | "skipped_disabled"
   | "skipped_superseded"
   | "skipped_busy"
   | "skipped_not_configured"
@@ -62,6 +66,7 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
   let answeredId: string | null = null
 
   const clearPending = () => store.updateConversation(conversationId, { ai_pending_since: null }).catch(() => undefined)
+  const disableAutoReply = () => store.updateConversation(conversationId, { mode: "human", ai_pending_since: null })
 
   try {
     const conversation = await store.getConversation(conversationId)
@@ -71,6 +76,11 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
     if (conversation.mode === "human") {
       await clearPending()
       return "skipped_human_mode"
+    }
+
+    if (deps.isAutoChatEnabled && !(await deps.isAutoChatEnabled())) {
+      await disableAutoReply()
+      return "skipped_disabled"
     }
 
     // The customer sent another message since; that one's run answers both.
@@ -126,6 +136,12 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
       if (!reply) {
         finished = true
         return "no_reply"
+      }
+
+      if (deps.isAutoChatEnabled && !(await deps.isAutoChatEnabled())) {
+        await disableAutoReply()
+        finished = true
+        return "skipped_disabled"
       }
 
       // Claim the send: this run still holds the conversation, and nobody took

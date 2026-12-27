@@ -61,7 +61,7 @@ export async function saveAutoChat(_prev: FormResult, form: FormData): Promise<F
   if (!parsed.ok) return fail(FIX, parsed.fieldErrors)
   return updateSettings(
     { enabled: parsed.value.enabled, model: parsed.value.model, provider: "openai" },
-    parsed.value.enabled ? "Saved. Auto chat is marked on." : "Saved. Auto chat is off.",
+    parsed.value.enabled ? "Saved. WhatsApp auto chat is on." : "Saved. WhatsApp auto chat is off.",
   )
 }
 

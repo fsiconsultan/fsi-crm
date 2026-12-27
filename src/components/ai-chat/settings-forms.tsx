@@ -16,7 +16,7 @@ export function AutoChatCard({ settings }: { settings: ChatSettings }) {
       <CardHeader
         id="auto-chat-title"
         title="Auto chat"
-        meta={settings.enabled ? "Saved as on. Nothing answers chats until OpenAI and WhatsApp are connected." : "Saved as off"}
+        meta={settings.enabled ? "On. The AI answers incoming WhatsApp messages when an OpenAI key is configured." : "Off. Incoming WhatsApp messages wait for a person."}
       />
       <form onSubmit={onSubmit} aria-labelledby="auto-chat-title" className="flex flex-col gap-4">
         <label className="flex min-h-11 items-start gap-3 text-sm">
