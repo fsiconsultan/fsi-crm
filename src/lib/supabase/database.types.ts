@@ -21,6 +21,7 @@ export type Database = {
       ai_chat_settings: {
         Row: {
           enabled: boolean
+          website_enabled: boolean
           greeting_en: string | null
           greeting_id: string | null
           handover_keywords: string[]
@@ -41,6 +42,7 @@ export type Database = {
         }
         Insert: {
           enabled?: boolean
+          website_enabled?: boolean
           greeting_en?: string | null
           greeting_id?: string | null
           handover_keywords?: string[]
@@ -61,6 +63,7 @@ export type Database = {
         }
         Update: {
           enabled?: boolean
+          website_enabled?: boolean
           greeting_en?: string | null
           greeting_id?: string | null
           handover_keywords?: string[]
@@ -704,6 +707,36 @@ export type Database = {
           username?: string | null
         }
         Relationships: []
+      }
+      web_chat_sessions: {
+        Row: {
+          token_hash: string
+          conversation_id: string
+          ip_hash: string
+          created_at: string
+          expires_at: string
+        }
+        Insert: {
+          token_hash: string
+          conversation_id: string
+          ip_hash: string
+          created_at?: string
+          expires_at?: string
+        }
+        Update: {
+          token_hash?: string
+          conversation_id?: string
+          ip_hash?: string
+          created_at?: string
+          expires_at?: string
+        }
+        Relationships: [{
+          foreignKeyName: "web_chat_sessions_conversation_id_fkey"
+          columns: ["conversation_id"]
+          isOneToOne: true
+          referencedRelation: "wa_conversations"
+          referencedColumns: ["id"]
+        }]
       }
       wa_conversations: {
         Row: {

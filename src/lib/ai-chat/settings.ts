@@ -17,7 +17,7 @@ export type KnowledgeSource = Pick<
 >
 
 export const AI_CHAT_PAGE_META =
-  "Admin and Developer only. The Auto chat switch controls WhatsApp AI replies."
+  "Admin and Developer only. WhatsApp and website AI replies have separate switches."
 
 export const TONES = [
   { value: "professional", label: "Professional" },

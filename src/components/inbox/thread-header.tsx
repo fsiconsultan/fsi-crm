@@ -51,6 +51,7 @@ export function ThreadHeader({
       <div className="flex items-center gap-2">
         <h2 className="min-w-0 truncate text-[17px] font-medium leading-6 text-ink">{displayName(conversation)}</h2>
         <ModeChip kind={modeKind(conversation)} />
+        <span className="text-xs text-muted">{conversation.source === "website" ? "Website" : "WhatsApp"}</span>
       </div>
       <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-ink">
         {staff ? <span className="min-w-0 break-words">Staff: {staff}</span> : null}
