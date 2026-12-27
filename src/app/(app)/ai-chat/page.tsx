@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { KnowledgeCard } from "@/components/ai-chat/knowledge-sources"
-import { AutoChatCard, HandoverCard, PersonaCard } from "@/components/ai-chat/settings-forms"
+import { AutoChatCard, WebsiteAutoChatCard, HandoverCard, PersonaCard } from "@/components/ai-chat/settings-forms"
 import { TriggerRulesCard } from "@/components/ai-chat/trigger-rules"
 import { PageHeader } from "@/components/shell/page-header"
 import { Card } from "@/components/ui/card"
@@ -53,6 +53,7 @@ export default async function AiChatPage() {
           ) : (
             <>
               <AutoChatCard settings={settings.data} />
+              <WebsiteAutoChatCard settings={settings.data} />
               <PersonaCard settings={settings.data} />
               <HandoverCard settings={settings.data} />
             </>

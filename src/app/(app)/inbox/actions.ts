@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/whatsapp/admin-client"
 import { cloudApiFromEnv } from "@/lib/whatsapp/cloud-api"
 import { inboxClient, reengageTemplate } from "@/lib/whatsapp/inbox"
 import { sendAndRecord, type OutboundContent } from "@/lib/whatsapp/outbound"
+import { sendWebAndRecord } from "@/lib/whatsapp/web-outbound"
 import { safeLog } from "@/lib/whatsapp/store"
 import { createSupabaseStore } from "@/lib/whatsapp/supabase-store"
 
@@ -200,6 +201,12 @@ async function send(conversationId: string | null, content: OutboundContent): Pr
   }
 
   try {
+    if (conversation.source === "website") {
+      if (content.type !== "text") return fail("Templates are only available for WhatsApp conversations.")
+      await sendWebAndRecord({ store, conversation, body: content.body, sender: { type: "human", salesId: profile.id }, now: new Date() })
+      revalidatePath("/inbox", "layout")
+      return { error: null, ok: true }
+    }
     const { result } = await sendAndRecord({
       store,
       api: cloudApiFromEnv(),
@@ -214,7 +221,7 @@ async function send(conversationId: string | null, content: OutboundContent): Pr
     // The send may have gone out; what failed is writing it down.
     revalidatePath("/inbox", "layout")
     return fail(
-      `The message could not be recorded (${error instanceof Error ? error.message : "unknown error"}). Check WhatsApp before sending it again.`,
+      `The message could not be recorded (${error instanceof Error ? error.message : "unknown error"}). Check the conversation before sending it again.`,
     )
   }
 }
@@ -222,7 +229,7 @@ async function send(conversationId: string | null, content: OutboundContent): Pr
 export async function sendReply(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const body = String(formData.get("body") ?? "").trim()
   if (!body) return fail("Write a message first.")
-  if (body.length > MAX_REPLY_LENGTH) return fail(`WhatsApp messages are limited to ${MAX_REPLY_LENGTH} characters.`)
+  if (body.length > MAX_REPLY_LENGTH) return fail(`Messages are limited to ${MAX_REPLY_LENGTH} characters.`)
   return send(uuidField(formData, "conversationId"), { type: "text", body })
 }
 

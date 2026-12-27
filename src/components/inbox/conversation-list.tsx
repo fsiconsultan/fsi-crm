@@ -68,6 +68,7 @@ function ConversationRow({
         ) : null}
         <span className="flex items-center gap-2">
           <StateChip conversation={conversation} />
+          <Chip tone="neutral">{conversation.source === "website" ? "Website" : "WhatsApp"}</Chip>
           <span className="min-w-0 truncate text-xs text-muted">{assigneeLabel(conversation)}</span>
         </span>
       </Link>
@@ -89,7 +90,7 @@ export function ConversationList({
       <div className="p-4">
         <EmptyState
           title="No conversations yet"
-          detail="When a customer writes to FSI's WhatsApp number, the conversation appears here."
+          detail="When a customer writes through WhatsApp or the website, the conversation appears here."
         />
       </div>
     )

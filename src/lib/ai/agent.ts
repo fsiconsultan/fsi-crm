@@ -73,6 +73,7 @@ export async function runAgent(input: {
         leadLinked: ctx.conversation.lead_id !== null,
         answers: cleanAnswers(qualification?.answers),
         today: now.toISOString().slice(0, 10),
+        channel: ctx.conversation.source === "website" ? "website" : "whatsapp",
       }),
     },
     ...history.map(toChat).filter((m): m is ChatMessage => m !== null),

@@ -1,0 +1,168 @@
+import { createHash, randomBytes } from "node:crypto"
+import { after } from "next/server"
+import { openAiModelFromEnv } from "@/lib/ai/openai-model"
+import { answerInbound } from "@/lib/ai/reply"
+import { normalizePhone } from "@/lib/phone"
+import { notifierFromEnv } from "@/lib/push/server"
+import { siteVisitBooking } from "@/lib/schedules/ai-booking"
+import { createAdminClient } from "@/lib/whatsapp/admin-client"
+import { createSupabaseStore } from "@/lib/whatsapp/supabase-store"
+
+export const maxDuration = 60
+
+const ORIGINS = new Set(["https://frenchsolarindustry.com", "https://www.frenchsolarindustry.com"])
+const hash = (value: string) => createHash("sha256").update(value).digest("hex")
+const tokenOk = (value: string) => /^[a-f0-9]{64}$/.test(value)
+
+function headers(origin: string) {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Chat-Token",
+    "Access-Control-Max-Age": "86400",
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  }
+}
+
+function json(origin: string, body: unknown, status = 200) {
+  return Response.json(body, { status, headers: headers(origin) })
+}
+
+function allowed(request: Request) {
+  const origin = request.headers.get("origin") ?? ""
+  return ORIGINS.has(origin) ? origin : null
+}
+
+export async function OPTIONS(request: Request) {
+  const origin = allowed(request)
+  return origin ? new Response(null, { status: 204, headers: headers(origin) }) : new Response(null, { status: 403 })
+}
+
+export async function GET(request: Request) {
+  const origin = allowed(request)
+  if (!origin) return new Response(null, { status: 403 })
+  const token = request.headers.get("x-chat-token") ?? ""
+  if (!tokenOk(token)) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+  const db = createAdminClient()
+  if (!db) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+
+  const session = await db.from("web_chat_sessions").select("conversation_id")
+    .eq("token_hash", hash(token)).gt("expires_at", new Date().toISOString()).maybeSingle()
+  if (session.error || !session.data) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+  const [thread, conversation] = await Promise.all([
+    db.from("wa_messages").select("id, direction, sender_type, body, created_at, status")
+      .eq("conversation_id", session.data.conversation_id).order("created_at").limit(100),
+    db.from("wa_conversations").select("mode, taken_over_by")
+      .eq("id", session.data.conversation_id).single(),
+  ])
+  if (thread.error || conversation.error) return json(origin, { error: "Could not load chat." }, 503)
+  return json(origin, {
+    messages: (thread.data ?? []).filter((m) => m.status !== "failed"),
+    handledBy: conversation.data?.mode === "human" ? "team" : "assistant",
+  })
+}
+
+export async function POST(request: Request) {
+  const origin = allowed(request)
+  if (!origin) return new Response(null, { status: 403 })
+  const db = createAdminClient()
+  if (!db) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+  let payload: Record<string, unknown>
+  try {
+    payload = await request.json()
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Invalid input")
+  } catch {
+    return json(origin, { error: "Invalid chat request." }, 400)
+  }
+  // A hidden field stops basic form bots without exposing the CRM or OpenAI key.
+  if (payload.website) return json(origin, { error: "Invalid chat request." }, 400)
+
+  const store = createSupabaseStore(db)
+  const now = new Date()
+  const text = typeof payload.message === "string" ? payload.message.trim() : ""
+  if (!text || text.length > 2000) return json(origin, { error: "Write a message under 2,000 characters." }, 400)
+  let conversationId: string
+  let token: string | undefined
+
+  if (payload.action === "start") {
+    const name = typeof payload.name === "string" ? payload.name.trim() : ""
+    const rawPhone = typeof payload.phone === "string" ? payload.phone.trim() : ""
+    const phone = normalizePhone(rawPhone)
+    if (name.length < 2 || name.length > 100 || !phone || rawPhone.length > 30) {
+      return json(origin, { error: "Enter your name and a valid WhatsApp number." }, 400)
+    }
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
+    const ipHash = hash(ip)
+    const dayAgo = new Date(now.getTime() - 86_400_000).toISOString()
+    const recent = await db.from("web_chat_sessions").select("token_hash", { count: "exact", head: true })
+      .eq("ip_hash", ipHash).gte("created_at", dayAgo)
+    if (recent.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    if ((recent.count ?? 0) >= 5) return json(origin, { error: "Too many new chats today. Please try again later." }, 429)
+
+    const leads = await db.from("leads").select("id").eq("phone_wa", phone).limit(2)
+    if (leads.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    let leadId = leads.data?.length === 1 ? leads.data[0].id : null
+    if (!leadId) {
+      const created = await db.from("leads").insert({
+        customer_name: name, phone: rawPhone, status: "New", status_started_at: now.toISOString(),
+        source: "website_chat", notes: `Website chat started. Need: ${text}`,
+      }).select("id").single()
+      if (created.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+      leadId = created.data.id
+    }
+    conversationId = crypto.randomUUID()
+    const conversation = await db.from("wa_conversations").insert({
+      id: conversationId, wa_id: `web:${conversationId}`, source: "website", profile_name: name,
+      lead_id: leadId, mode: "bot", last_inbound_at: now.toISOString(),
+      last_message_at: now.toISOString(), last_message_preview: text.slice(0, 140),
+      ai_pending_since: now.toISOString(),
+    }).select("id").single()
+    if (conversation.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    token = randomBytes(32).toString("hex")
+    const session = await db.from("web_chat_sessions").insert({
+      token_hash: hash(token), conversation_id: conversationId, ip_hash: ipHash,
+    })
+    if (session.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+  } else if (payload.action === "message") {
+    const supplied = request.headers.get("x-chat-token") ?? ""
+    if (!tokenOk(supplied)) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+    const session = await db.from("web_chat_sessions").select("conversation_id")
+      .eq("token_hash", hash(supplied)).gt("expires_at", now.toISOString()).maybeSingle()
+    if (session.error || !session.data) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+    conversationId = session.data.conversation_id
+    const recent = await db.from("wa_messages").select("id, created_at", { count: "exact" })
+      .eq("conversation_id", conversationId).eq("direction", "inbound")
+      .gte("created_at", new Date(now.getTime() - 86_400_000).toISOString())
+      .order("created_at", { ascending: false }).limit(1)
+    if (recent.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    if ((recent.count ?? 0) >= 30 || (recent.data?.[0] && now.getTime() - new Date(recent.data[0].created_at).getTime() < 1500)) {
+      return json(origin, { error: "Please wait before sending another message." }, 429)
+    }
+  } else {
+    return json(origin, { error: "Invalid chat request." }, 400)
+  }
+
+  const message = await store.insertMessage({
+    conversationId, direction: "inbound", senderType: "customer", messageType: "text",
+    body: text, waMessageId: null, status: "received", waTimestamp: now.toISOString(),
+  })
+  if (!message) return json(origin, { error: "Could not save the message." }, 503)
+  await store.updateConversation(conversationId, {
+    last_inbound_at: now.toISOString(), last_message_at: now.toISOString(),
+    last_message_preview: text.slice(0, 140), ai_pending_since: now.toISOString(),
+  })
+
+  after(async () => {
+    const isAutoChatEnabled = async () => {
+      const setting = await db.from("ai_chat_settings").select("website_enabled").eq("id", 1).maybeSingle()
+      return !setting.error && setting.data?.website_enabled === true
+    }
+    await answerInbound({ conversationId, messageId: message.id }, {
+      store, api: null, model: openAiModelFromEnv(), now: () => new Date(),
+      isAutoChatEnabled, notifier: notifierFromEnv(db), deadline: Date.now() + 50_000,
+      booking: siteVisitBooking(new URL(request.url).origin),
+    })
+  })
+  return json(origin, { ok: true, ...(token ? { token } : {}) }, token ? 201 : 200)
+}

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { saveAutoChat, saveHandover, savePersona } from "@/app/(app)/ai-chat/actions"
+import { saveAutoChat, saveWebsiteAutoChat, saveHandover, savePersona } from "@/app/(app)/ai-chat/actions"
 import { Card, CardHeader } from "@/components/ui/card"
 import { Field, fieldAria, inputClass } from "@/components/ui/field"
 import { PillSelect } from "@/components/ui/pill-select"
@@ -28,9 +28,7 @@ export function AutoChatCard({ settings }: { settings: ChatSettings }) {
           />
           <span>
             <span className="font-medium">Let the AI answer new chats</span>
-            <span className="block text-[13px] text-muted">
-              Chats that start on the website (English and Indonesian) and on WhatsApp.
-            </span>
+            <span className="block text-[13px] text-muted">WhatsApp only. Website chat has its own switch below.</span>
           </span>
         </label>
 
@@ -63,6 +61,22 @@ export function AutoChatCard({ settings }: { settings: ChatSettings }) {
         </p>
 
         <SaveRow state={state} pending={pending} label="Save" />
+      </form>
+    </Card>
+  )
+}
+
+export function WebsiteAutoChatCard({ settings }: { settings: ChatSettings }) {
+  const { state, pending, onSubmit } = useSettingsForm(saveWebsiteAutoChat)
+  return (
+    <Card as="section">
+      <CardHeader id="website-chat-title" title="Website chat" meta={settings.website_enabled ? "On. The AI answers visitors on the FSI website." : "Off. Website conversations wait for a person."} />
+      <form onSubmit={onSubmit} aria-labelledby="website-chat-title" className="flex flex-col gap-4">
+        <label className="flex min-h-11 items-start gap-3 text-sm">
+          <input type="checkbox" name="website_enabled" defaultChecked={settings.website_enabled} className={checkboxClass} />
+          <span>Let the AI answer website visitors</span>
+        </label>
+        <SaveRow state={state} pending={pending} label="Save website chat" />
       </form>
     </Card>
   )

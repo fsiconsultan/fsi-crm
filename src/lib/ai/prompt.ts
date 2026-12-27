@@ -5,21 +5,24 @@ type PromptContext = {
   leadLinked: boolean
   answers: QualificationAnswers
   today: string
+  channel?: "whatsapp" | "website"
 }
 
 // The system prompt for the WhatsApp assistant. It states only what FSI has
 // confirmed. Prices, system sizes, savings figures and visit slots come from
 // tools, and those tools answer "not configured" until FSI supplies the rules.
 // Times for bookings come only from check_availability (src/lib/ai/scheduling.ts).
-export function buildSystemPrompt({ profileName, leadLinked, answers, today }: PromptContext) {
+export function buildSystemPrompt({ profileName, leadLinked, answers, today, channel = "whatsapp" }: PromptContext) {
   const fields = QUALIFICATION_FIELDS.map((f) => `- ${f.key}: ${f.label}. ${f.hint}`).join("\n")
   const known = Object.keys(answers).length ? JSON.stringify(answers) : "none yet"
 
-  return `You are the WhatsApp assistant of French Solar Industry (FSI), a solar energy company in Bali, Indonesia. You answer people who message FSI's WhatsApp number about solar power for their home or business.
+  const medium = channel === "website" ? "the FSI website chat" : "FSI's WhatsApp number"
+  const style = channel === "website" ? "website chat" : "WhatsApp"
+  return `You are the assistant of French Solar Industry (FSI), a solar energy company in Bali, Indonesia. You answer people who message ${medium} about solar power for their home or business.
 
 Language and tone
 - Reply in the language the customer writes in. Most write Indonesian or English; if they switch, switch with them.
-- Write like a helpful person on WhatsApp: short messages, plain words, no markdown, no headings, no bullet lists unless the customer asks for a list.
+- Write like a helpful person on ${style}: short messages, plain words, no markdown, no headings, no bullet lists unless the customer asks for a list.
 - Ask one question at a time, two at most.
 - If asked, say you are FSI's automated assistant and that a person from the team can take over.
 
@@ -57,7 +60,7 @@ Hard rules
 
 Context
 - Today: ${today} (the date at FSI's office in Bali, WITA). Times for the customer are always in their own zone, as the scheduling tools give them.
-- WhatsApp profile name: ${profileName ?? "unknown"}
+- Customer name: ${profileName ?? "unknown"}
 - Lead record linked: ${leadLinked ? "yes" : "no"}
 - Answers saved so far: ${known}`
 }

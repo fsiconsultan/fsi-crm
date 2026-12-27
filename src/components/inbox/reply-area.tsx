@@ -54,7 +54,7 @@ function ReplyControl({ data, template }: { data: ThreadData; template: Template
   if (!conversation.taken_over_by) {
     return <DisabledReply reason="The AI asked for a person. Take over the conversation to reply." />
   }
-  if (!windowOpen) {
+  if (conversation.source !== "website" && !windowOpen) {
     return (
       <>
         <DisabledReply reason="The customer last wrote more than 24 hours ago. WhatsApp only allows an approved template message now." />
@@ -68,7 +68,7 @@ function ReplyControl({ data, template }: { data: ThreadData; template: Template
 export function ReplyArea({ data, template, now }: { data: ThreadData; template: Template; now: Date }) {
   return (
     <footer className="flex shrink-0 flex-col gap-3 border-t border-line px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 md:px-6">
-      <WindowMeter lastInboundAt={data.conversation.last_inbound_at} now={now} />
+      {data.conversation.source === "website" ? null : <WindowMeter lastInboundAt={data.conversation.last_inbound_at} now={now} />}
       <ReplyControl data={data} template={template} />
     </footer>
   )

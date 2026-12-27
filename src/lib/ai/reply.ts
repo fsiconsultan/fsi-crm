@@ -2,6 +2,7 @@ import type { CloudApi } from "@/lib/whatsapp/cloud-api"
 import type { Notifier } from "@/lib/push/notify"
 import type { PendingReply } from "@/lib/whatsapp/ingest"
 import { sendAndRecord } from "@/lib/whatsapp/outbound"
+import { sendWebAndRecord } from "@/lib/whatsapp/web-outbound"
 import { safeLog, type WaStore } from "@/lib/whatsapp/store"
 import { runAgent } from "./agent"
 import type { Notice } from "./tools"
@@ -10,7 +11,7 @@ import type { ScheduleBooking } from "./seams"
 
 export type ReplyDeps = {
   store: WaStore
-  api: CloudApi
+  api: CloudApi | null
   // null until OPENAI_API_KEY and OPENAI_MODEL are set.
   model: ChatModel | null
   // The global switch is read at run start and again just before sending.
@@ -153,6 +154,12 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
       }
 
       const latest = (await store.getConversation(conversationId)) ?? current
+      if (latest.source === "website") {
+        await sendWebAndRecord({ store, conversation: latest, body: reply, sender: { type: "bot" }, now: deps.now() })
+        finished = true
+        return "sent"
+      }
+      if (!api) throw new Error("WhatsApp sending is not configured.")
       const { result } = await sendAndRecord({
         store,
         api,

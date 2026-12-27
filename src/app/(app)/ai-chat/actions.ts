@@ -65,6 +65,18 @@ export async function saveAutoChat(_prev: FormResult, form: FormData): Promise<F
   )
 }
 
+export async function saveWebsiteAutoChat(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const profile = await allowed()
+  if (!profile) return fail(DENIED)
+  const enabled = form.get("website_enabled") === "on"
+  const supabase = await createClient()
+  const { data, error } = await supabase.from("ai_chat_settings")
+    .update({ website_enabled: enabled, updated_by: profile.id }).eq("id", 1).select("id")
+  if (error || !data?.length) return fail(`Website AI setting was not saved: ${error?.message ?? "no row changed"}`)
+  revalidatePath("/ai-chat")
+  return { result: "saved", message: enabled ? "Website AI chat is on." : "Website AI chat is off.", fieldErrors: {} }
+}
+
 export async function savePersona(_prev: FormResult, form: FormData): Promise<FormResult> {
   const parsed = parsePersona(form)
   if (!parsed.ok) return fail(FIX, parsed.fieldErrors)
