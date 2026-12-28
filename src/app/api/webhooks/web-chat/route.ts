@@ -65,9 +65,13 @@ export async function GET(request: Request) {
       .eq("id", session.data.conversation_id).single(),
   ])
   if (thread.error || conversation.error) return json(origin, { error: "Could not load chat." }, 503)
+  const messages = (thread.data ?? []).filter((m) => m.status !== "failed")
   return json(origin, {
-    messages: (thread.data ?? []).filter((m) => m.status !== "failed").map((m) => {
-      const chatStatus = conversation.data?.last_read_at && new Date(conversation.data.last_read_at).getTime() >= new Date(m.created_at).getTime() ? "seen" : "sent"
+    messages: messages.map((m) => {
+      const createdAt = new Date(m.created_at).getTime()
+      const seenByHuman = !!conversation.data?.last_read_at && new Date(conversation.data.last_read_at).getTime() >= createdAt
+      const seenByAssistant = messages.some((reply) => reply.direction === "outbound" && reply.sender_type === "assistant" && new Date(reply.created_at).getTime() > createdAt)
+      const chatStatus = seenByHuman || seenByAssistant ? "seen" : "sent"
       if (m.message_type !== "image") return m.direction === "inbound" ? { ...m, chat_status: chatStatus } : m
       const encoded = m.body?.split("\n")[1]?.replace(/^Customer caption: /, "")
       let caption = ""

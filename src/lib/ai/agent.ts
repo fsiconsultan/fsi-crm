@@ -16,6 +16,13 @@ export type AgentResult = { reply: string | null; handoffRequested: boolean; sto
 // Leave room after the last model call for the send and the bookkeeping.
 const MIN_MODEL_TIME_MS = 2_000
 
+function detectedLanguage(text: string | null | undefined): "Indonesian" | "French" | "English" {
+  const value = (text ?? "").toLocaleLowerCase()
+  if (/\b(saya|aku|tolong|minta|bisa|mau|terima kasih|bahasa|tolong|bantu|dengan|untuk|yang|dan|tidak|nggak|lokasi|harga)\b/.test(value)) return "Indonesian"
+  if (/\b(bonjour|merci|je|vous|nous|besoin|aide|parler|équipe|equipe|maison|solaire|s'il vous plaît|svp|français)\b/.test(value)) return "French"
+  return "English"
+}
+
 export class OutOfTimeError extends Error {
   constructor() {
     super("The assistant ran out of time before it could answer.")
@@ -72,7 +79,7 @@ export async function runAgent(input: {
     entry.trim() && latestInbound?.body?.toLocaleLowerCase().includes(entry.trim().toLocaleLowerCase()))
   if (keyword) {
     await requestHumanHandoff(ctx, { reason: `Customer used the configured handover keyword: ${keyword}` })
-    const language = cleanAnswers(qualification?.answers).preferred_language
+    const language = cleanAnswers(qualification?.answers).preferred_language || detectedLanguage(latestInbound?.body)
     const settings = input.runtime?.settings
     const reply = language === "French" ? settings?.handover_message_fr
       : language === "Indonesian" ? settings?.handover_message_id : settings?.handover_message_en
