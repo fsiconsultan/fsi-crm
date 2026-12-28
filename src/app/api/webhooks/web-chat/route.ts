@@ -127,8 +127,8 @@ export async function POST(request: Request) {
     const rawPhone = typeof payload.phone === "string" ? payload.phone.trim() : ""
     const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : ""
     const phone = normalizePhone(rawPhone)
-    if (name.length < 2 || name.length > 100 || !phone || rawPhone.length > 30 || email.length > 254 || !emailOk(email)) {
-      return json(origin, { error: "Enter your name, email and a valid WhatsApp number." }, 400)
+    if (name.length < 2 || name.length > 100 || (rawPhone.length > 0 && !phone) || rawPhone.length > 30 || email.length > 254 || !emailOk(email)) {
+      return json(origin, { error: "Enter your name and email, and check the WhatsApp number if provided." }, 400)
     }
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
     const ipHash = hash(ip)
