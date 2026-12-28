@@ -103,7 +103,7 @@ export async function saveFlowTestNumbers(_prev: FormResult, form: FormData): Pr
     if (error) return fail(`Test numbers were saved but old numbers could not be removed: ${error.message}`)
   }
   revalidatePath("/ai-chat")
-  return { result: "saved", message: `${parsed.numbers.length} test number(s) saved and armed. Their next text message will open the WhatsApp intake form.`, fieldErrors: {} }
+  return { result: "saved", message: `${parsed.numbers.length} test number(s) saved and armed. Their next text message will restart the WhatsApp chat questions.`, fieldErrors: {} }
 }
 
 export async function savePersona(_prev: FormResult, form: FormData): Promise<FormResult> {
