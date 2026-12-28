@@ -24,7 +24,7 @@ function unavailable(origin: string, stage: string, error: unknown) {
 function headers(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Chat-Token",
     "Access-Control-Max-Age": "86400",
     "Cache-Control": "no-store",
@@ -68,6 +68,24 @@ export async function GET(request: Request) {
     messages: (thread.data ?? []).filter((m) => m.status !== "failed"),
     handledBy: conversation.data?.mode === "human" ? "team" : "assistant",
   })
+}
+
+export async function DELETE(request: Request) {
+  const origin = allowed(request)
+  if (!origin) return new Response(null, { status: 403 })
+  const token = request.headers.get("x-chat-token") ?? ""
+  if (!tokenOk(token)) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+  const db = createAdminClient()
+  if (!db) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+
+  // Revoke browser access while retaining the conversation and its transcript
+  // for the CRM sales team. A new chat creates a new session and matches the lead.
+  const ended = await db.from("web_chat_sessions").delete()
+    .eq("token_hash", hash(token)).gt("expires_at", new Date().toISOString())
+    .select("conversation_id").maybeSingle()
+  if (ended.error) return unavailable(origin, "session end", ended.error)
+  if (!ended.data) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
+  return json(origin, { ok: true })
 }
 
 export async function POST(request: Request) {

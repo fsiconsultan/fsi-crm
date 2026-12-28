@@ -87,7 +87,9 @@ export async function POST(request: Request) {
             console.error("Could not save WhatsApp Flow intake", error)
           }
         }
-        const flowId = process.env.WHATSAPP_FLOW_ID
+        // Published FSI Customer Intake Flow. The environment override allows
+        // switching Flow versions without changing the webhook logic.
+        const flowId = process.env.WHATSAPP_FLOW_ID?.trim() || "2069196340424245"
         let flowSent = false
         if (item.inviteFlow && flowId && await isAutoChatEnabled()) {
           try {
