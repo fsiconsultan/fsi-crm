@@ -36,7 +36,7 @@ export const LANGUAGE_MODES = [
 export type LanguageMode = (typeof LANGUAGE_MODES)[number]["value"]
 
 export const KNOWLEDGE_STATUS_LABEL: Record<string, string> = {
-  pending_index: "Waiting for OpenAI",
+  pending_index: "Waiting to index",
   indexing: "Indexing",
   indexed: "Ready",
   failed: "Indexing failed",

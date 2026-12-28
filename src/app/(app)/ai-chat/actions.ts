@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { indexKnowledgeFile } from "@/lib/ai/knowledge-index"
 import {
   KNOWLEDGE_BUCKET,
   KNOWLEDGE_TYPES,
@@ -194,7 +195,7 @@ export async function saveNote(_prev: FormResult, form: FormData): Promise<FormR
   const supabase = await createClient()
   const { error } = await supabase
     .from("ai_knowledge_sources")
-    .insert({ kind: "note", title: parsed.value.title, body: parsed.value.body, created_by: profile.id })
+    .insert({ kind: "note", title: parsed.value.title, body: parsed.value.body, status: "indexed", created_by: profile.id })
   if (error) return fail(`The note was not added: ${error.message}`)
   revalidatePath("/ai-chat")
   return { result: "saved", message: `Note "${parsed.value.title}" added.`, fieldErrors: {} }
@@ -220,7 +221,7 @@ export async function recordKnowledgeFile(input: {
   if (!title || title.length > 200) return { ok: false, message: "Give the file a title under 200 characters." }
 
   const supabase = await createClient()
-  const { error } = await supabase.from("ai_knowledge_sources").insert({
+  const { data, error } = await supabase.from("ai_knowledge_sources").insert({
     kind: "file",
     title,
     file_path: input.path,
@@ -228,10 +229,19 @@ export async function recordKnowledgeFile(input: {
     mime_type: input.mimeType,
     file_size: input.size,
     created_by: profile.id,
-  })
-  if (error) return { ok: false, message: error.message }
+  }).select("id").single()
+  if (error || !data) return { ok: false, message: error?.message ?? "Could not save the file record." }
+  const indexed = await indexKnowledgeFile(supabase, data.id)
   revalidatePath("/ai-chat")
-  return { ok: true, message: `"${title}" uploaded. It waits for indexing until OpenAI is connected.` }
+  return { ok: true, message: indexed.message }
+}
+
+export async function retryKnowledgeFile(id: string): Promise<ActionResult> {
+  if (!await allowed()) return { ok: false, message: DENIED }
+  if (!isUuid(id)) return { ok: false, message: "Invalid knowledge file." }
+  const result = await indexKnowledgeFile(await createClient(), id)
+  revalidatePath("/ai-chat")
+  return result
 }
 
 // Removes the stored file first, then the record, so a failure never leaves a

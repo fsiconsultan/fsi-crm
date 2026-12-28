@@ -1,10 +1,11 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { FileText, Image as ImageIcon, NotebookPen, Plus, Trash2, Upload } from "lucide-react"
+import { FileText, Image as ImageIcon, NotebookPen, Plus, RotateCcw, Trash2, Upload } from "lucide-react"
 import {
   deleteKnowledgeSource,
   recordKnowledgeFile,
+  retryKnowledgeFile,
   saveNote,
   type FormResult,
 } from "@/app/(app)/ai-chat/actions"
@@ -45,6 +46,7 @@ export function KnowledgeCard({ sources }: { sources: KnowledgeSource[] }) {
   const [open, setOpen] = useState<Open>(null)
   const [deleting, setDeleting] = useState<KnowledgeSource | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
+  const [retrying, setRetrying] = useState<string | null>(null)
 
   const show = (which: Open) => {
     setNotice(null)
@@ -61,7 +63,7 @@ export function KnowledgeCard({ sources }: { sources: KnowledgeSource[] }) {
       <CardHeader
         id="knowledge-title"
         title="Knowledge"
-        meta="What the AI may answer from. Files are read once OpenAI is connected."
+        meta="AI answers from these notes and files, plus FSI's public website. Website pages refresh automatically within 15 minutes."
       />
       <div className="mb-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => show("file")} className={pillClass("tinted")}>
@@ -90,7 +92,7 @@ export function KnowledgeCard({ sources }: { sources: KnowledgeSource[] }) {
       {sources.length === 0 ? (
         <EmptyState
           title="No knowledge yet"
-          detail="Upload price lists, product sheets or brochures (PDF, Word, images, text), or write an FAQ. Each waits for indexing until OpenAI is connected."
+          detail="Upload price lists, product sheets or brochures (PDF, Word, images, text), or write an FAQ. Files are indexed when uploaded."
         />
       ) : (
         <ul className="flex flex-col divide-y divide-line" aria-labelledby="knowledge-title">
@@ -106,6 +108,15 @@ export function KnowledgeCard({ sources }: { sources: KnowledgeSource[] }) {
                   {describe(source)} · {KNOWLEDGE_STATUS_LABEL[source.status] ?? source.status}
                 </p>
               </div>
+              {source.kind === "file" && (source.status === "failed" || source.status === "pending_index") ? (
+                <button type="button" disabled={retrying !== null} className={iconButtonClass} aria-label={`Index ${source.title}`}
+                  onClick={async () => {
+                    setRetrying(source.id)
+                    const result = await retryKnowledgeFile(source.id)
+                    setNotice(result)
+                    setRetrying(null)
+                  }}><RotateCcw aria-hidden="true" className="size-4" /></button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => {

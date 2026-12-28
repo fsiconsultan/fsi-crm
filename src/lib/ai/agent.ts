@@ -89,6 +89,7 @@ export async function runAgent(input: {
         today: now.toISOString().slice(0, 10),
         channel: ctx.conversation.source === "website" ? "website" : "whatsapp",
         runtime: input.runtime,
+        question: latestInbound?.body ?? "",
       }),
     },
     ...history.map(toChat).filter((m): m is ChatMessage => m !== null),
