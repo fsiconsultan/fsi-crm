@@ -106,7 +106,18 @@ export async function POST(request: Request) {
 
   const store = createSupabaseStore(db)
   const now = new Date()
-  const text = typeof payload.message === "string" ? payload.message.trim() : ""
+  let text = typeof payload.message === "string" ? payload.message.trim() : ""
+  let gpsLocation: string | null = null
+  if (payload.action === "message" && (payload.latitude !== undefined || payload.longitude !== undefined)) {
+    const latitude = payload.latitude, longitude = payload.longitude
+    if (typeof latitude !== "number" || typeof longitude !== "number" || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return json(origin, { error: "Invalid GPS location." }, 400)
+    }
+    const coordinates = `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
+    gpsLocation = `GPS: ${coordinates}`
+    text = `My property location (GPS): ${coordinates}. Map: https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`
+  }
   if (!text || text.length > 2000) return json(origin, { error: "Write a message under 2,000 characters." }, 400)
   let conversationId: string
   let token: string | undefined
@@ -183,6 +194,22 @@ export async function POST(request: Request) {
     }
   } else {
     return json(origin, { error: "Invalid chat request." }, 400)
+  }
+
+  if (gpsLocation) {
+    const conversation = await store.getConversation(conversationId)
+    if (!conversation?.lead_id) return json(origin, { error: "Could not connect location to customer." }, 503)
+    try {
+      const existing = await store.getQualification(conversationId)
+      await store.saveQualification(conversationId, conversation.lead_id, {
+        ...((existing?.answers && typeof existing.answers === "object" && !Array.isArray(existing.answers)) ? existing.answers : {}),
+        location: gpsLocation,
+      })
+      const saved = await db.from("leads").update({ location: gpsLocation }).eq("id", conversation.lead_id).is("location", null)
+      if (saved.error) throw saved.error
+    } catch (error) {
+      return unavailable(origin, "GPS location", error)
+    }
   }
 
   const message = await store.insertMessage({
