@@ -4,6 +4,7 @@
 // completeness check and the inbox.
 
 export const QUALIFICATION_FIELDS = [
+  { key: "customer_kind", label: "Customer type", hint: "New or existing, determined by CRM matching; do not ask the customer to choose." },
   { key: "property_type", label: "Property type", hint: "House, villa, hotel, restaurant, factory, office, other." },
   { key: "monthly_pln_bill_idr", label: "Monthly PLN bill", hint: "As the customer states it, for example 'Rp 3.500.000'." },
   { key: "monthly_consumption_kwh", label: "Monthly consumption", hint: "As the customer states it, for example '1,200 kWh'." },
@@ -11,7 +12,8 @@ export const QUALIFICATION_FIELDS = [
   { key: "electrical_connection", label: "Electrical connection", hint: "PLN capacity and phase, for example '7,700 VA, 1 phase'." },
   { key: "expected_savings", label: "Expected savings", hint: "What the customer hopes to save or achieve, in their words." },
   { key: "contact_name", label: "Contact name", hint: "The name the customer gives." },
-  { key: "contact_email", label: "Email", hint: "Optional." },
+  { key: "contact_email", label: "Email", hint: "Ask for the customer's email address so FSI can follow up." },
+  { key: "project_need", label: "Solar project need", hint: "What help the customer wants from FSI, in their own words." },
 ] as const
 
 export type QualificationKey = (typeof QUALIFICATION_FIELDS)[number]["key"]
@@ -32,7 +34,7 @@ export function cleanAnswers(input: unknown): QualificationAnswers {
 }
 
 // Qualification is complete when every group has an answer. Bill and
-// consumption are alternatives; email is optional.
+// consumption are alternatives.
 export function missingAnswers(answers: QualificationAnswers): string[] {
   const missing: string[] = []
   if (!answers.property_type) missing.push("property_type")
@@ -43,5 +45,7 @@ export function missingAnswers(answers: QualificationAnswers): string[] {
   if (!answers.electrical_connection) missing.push("electrical_connection")
   if (!answers.expected_savings) missing.push("expected_savings")
   if (!answers.contact_name) missing.push("contact_name")
+  if (!answers.contact_email) missing.push("contact_email")
+  if (!answers.project_need) missing.push("project_need")
   return missing
 }

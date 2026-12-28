@@ -1,11 +1,14 @@
 import { after } from "next/server"
 import { openAiModelFromEnv } from "@/lib/ai/openai-model"
 import { answerInbound } from "@/lib/ai/reply"
+import { findOrCreateLead } from "@/lib/ai/tools"
+import { cleanAnswers } from "@/lib/ai/qualification"
 import { notifierFromEnv } from "@/lib/push/server"
 import { siteVisitBooking } from "@/lib/schedules/ai-booking"
 import { createAdminClient } from "@/lib/whatsapp/admin-client"
 import { cloudApiFromEnv } from "@/lib/whatsapp/cloud-api"
 import { createSupabaseStore } from "@/lib/whatsapp/supabase-store"
+import { sendAndRecord } from "@/lib/whatsapp/outbound"
 import { handleDelivery, handleVerification } from "@/lib/whatsapp/webhook"
 
 // Callback URL for the Meta app: https://<host>/api/webhooks/whatsapp
@@ -53,10 +56,63 @@ export async function POST(request: Request) {
         }
         return data?.enabled === true
       }
-      const deps = { store, api: cloudApiFromEnv(), model: openAiModelFromEnv(), isAutoChatEnabled, now: () => new Date(), notifier, deadline, booking }
+      const api = cloudApiFromEnv()
+      const deps = { store, api, model: openAiModelFromEnv(), isAutoChatEnabled, now: () => new Date(), notifier, deadline, booking }
       for (const item of pending) {
+        if (item.flowAnswers) {
+          try {
+            const current = await store.getConversation(item.conversationId)
+            if (current) {
+              await store.updateConversation(current.id, { profile_name: item.flowAnswers.name })
+              const linked = await findOrCreateLead({
+                store, conversation: { ...current, profile_name: item.flowAnswers.name },
+                now: new Date(), handoffRequested: false,
+              }, { customer_name: item.flowAnswers.name })
+              const leadId = typeof linked.lead_id === "number" ? linked.lead_id : null
+              const previous = await store.getQualification(current.id)
+              await store.saveQualification(current.id, leadId, {
+                ...cleanAnswers(previous?.answers),
+                ...(linked.status === "created" ? { customer_kind: "new" } : linked.status === "linked" ? { customer_kind: "existing" } : {}),
+                contact_name: item.flowAnswers.name,
+                contact_email: item.flowAnswers.email,
+                project_need: item.flowAnswers.need,
+              })
+              if (leadId) {
+                const updated = await admin.from("leads").update({ email: item.flowAnswers.email })
+                  .eq("id", leadId).is("email", null)
+                if (updated.error) console.error("Could not save WhatsApp Flow email", updated.error)
+              }
+            }
+          } catch (error) {
+            console.error("Could not save WhatsApp Flow intake", error)
+          }
+        }
+        const flowId = process.env.WHATSAPP_FLOW_ID
+        let flowSent = false
+        if (item.inviteFlow && flowId && await isAutoChatEnabled()) {
+          try {
+            const conversation = await store.getConversation(item.conversationId)
+            if (conversation?.mode === "bot") {
+              const sent = await sendAndRecord({
+                store, api, conversation,
+                content: {
+                  type: "flow", flowId, flowToken: `fsi-intake:${conversation.id}`,
+                  body: "Halo! Agar kami bisa membantu dengan tepat, isi nama, email, dan kebutuhan Anda. Hi! Please share your name, email, and what you need.",
+                  cta: "Isi form / Start",
+                },
+                sender: { type: "bot" }, now: new Date(),
+              })
+              if (sent.result.ok) {
+                await store.updateConversation(conversation.id, { ai_pending_since: null })
+                flowSent = true
+              }
+            }
+          } catch (error) {
+            console.error("Could not send WhatsApp intake Flow", error)
+          }
+        }
         // The customer's answer comes first; the staff notification follows it.
-        await answerInbound(item, deps)
+        if (!flowSent) await answerInbound(item, deps)
         if (notifier && item.assignedTo) {
           const conversation = await store.getConversation(item.conversationId).catch(() => null)
           if (conversation) await notifier.assigned(conversation, item.assignedTo, null)

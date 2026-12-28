@@ -7,12 +7,19 @@ import { notifierFromEnv } from "@/lib/push/server"
 import { siteVisitBooking } from "@/lib/schedules/ai-booking"
 import { createAdminClient } from "@/lib/whatsapp/admin-client"
 import { createSupabaseStore } from "@/lib/whatsapp/supabase-store"
+import { createSupabaseWebsiteLeadStore } from "@/lib/website-lead/store"
 
 export const maxDuration = 60
 
 const ORIGINS = new Set(["https://frenchsolarindustry.com", "https://www.frenchsolarindustry.com"])
 const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const tokenOk = (value: string) => /^[a-f0-9]{64}$/.test(value)
+const emailOk = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+
+function unavailable(origin: string, stage: string, error: unknown) {
+  console.error(`Website chat ${stage} failed`, error)
+  return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+}
 
 function headers(origin: string) {
   return {
@@ -88,42 +95,58 @@ export async function POST(request: Request) {
   if (payload.action === "start") {
     const name = typeof payload.name === "string" ? payload.name.trim() : ""
     const rawPhone = typeof payload.phone === "string" ? payload.phone.trim() : ""
+    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : ""
     const phone = normalizePhone(rawPhone)
-    if (name.length < 2 || name.length > 100 || !phone || rawPhone.length > 30) {
-      return json(origin, { error: "Enter your name and a valid WhatsApp number." }, 400)
+    if (name.length < 2 || name.length > 100 || !phone || rawPhone.length > 30 || email.length > 254 || !emailOk(email)) {
+      return json(origin, { error: "Enter your name, email and a valid WhatsApp number." }, 400)
     }
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
     const ipHash = hash(ip)
     const dayAgo = new Date(now.getTime() - 86_400_000).toISOString()
     const recent = await db.from("web_chat_sessions").select("token_hash", { count: "exact", head: true })
       .eq("ip_hash", ipHash).gte("created_at", dayAgo)
-    if (recent.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    if (recent.error) return unavailable(origin, "rate check", recent.error)
     if ((recent.count ?? 0) >= 5) return json(origin, { error: "Too many new chats today. Please try again later." }, 429)
 
-    const leads = await db.from("leads").select("id").eq("phone_wa", phone).limit(2)
-    if (leads.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
-    let leadId = leads.data?.length === 1 ? leads.data[0].id : null
-    if (!leadId) {
-      const created = await db.from("leads").insert({
-        customer_name: name, phone: rawPhone, status: "New", status_started_at: now.toISOString(),
-        source: "website_chat", notes: `Website chat started. Need: ${text}`,
-      }).select("id").single()
-      if (created.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
-      leadId = created.data.id
+    // The database RPC matches by phone or email and writes the lead through
+    // its security-definer trigger path. A direct insert fails for service_role.
+    let lead: Awaited<ReturnType<ReturnType<typeof createSupabaseWebsiteLeadStore>["ingest"]>>
+    try {
+      lead = await createSupabaseWebsiteLeadStore(db).ingest({
+        submissionId: randomBytes(18).toString("hex"), form: "chat", source: "website_chat",
+        name, phone: rawPhone, email, location: null,
+        note: `Website chat started. Need: ${text}`, quoteDetails: null,
+      })
+    } catch (error) {
+      return unavailable(origin, "lead ingest", error)
     }
     conversationId = crypto.randomUUID()
     const conversation = await db.from("wa_conversations").insert({
       id: conversationId, wa_id: `web:${conversationId}`, source: "website", profile_name: name,
-      lead_id: leadId, mode: "bot", last_inbound_at: now.toISOString(),
+      lead_id: lead.leadId, mode: "bot", last_inbound_at: now.toISOString(),
       last_message_at: now.toISOString(), last_message_preview: text.slice(0, 140),
       ai_pending_since: now.toISOString(),
     }).select("id").single()
-    if (conversation.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    if (conversation.error) return unavailable(origin, "conversation insert", conversation.error)
+    try {
+      await store.saveQualification(conversationId, lead.leadId, {
+        customer_kind: lead.created ? "new" : "existing",
+        contact_name: name, contact_email: email, project_need: text,
+      })
+      await store.logEvent({
+        type: lead.created ? "lead_created" : "lead_linked",
+        conversationId, leadId: lead.leadId,
+        summary: lead.created ? `New website chat customer linked to lead #${lead.leadId}.` : `Existing customer matched to lead #${lead.leadId} from website chat.`,
+        detail: { source: "website", customer_kind: lead.created ? "new" : "existing", other_matches: lead.otherMatches },
+      })
+    } catch (error) {
+      return unavailable(origin, "qualification", error)
+    }
     token = randomBytes(32).toString("hex")
     const session = await db.from("web_chat_sessions").insert({
       token_hash: hash(token), conversation_id: conversationId, ip_hash: ipHash,
     })
-    if (session.error) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+    if (session.error) return unavailable(origin, "session insert", session.error)
   } else if (payload.action === "message") {
     const supplied = request.headers.get("x-chat-token") ?? ""
     if (!tokenOk(supplied)) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)

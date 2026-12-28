@@ -69,6 +69,7 @@ function ConversationRow({
         <span className="flex items-center gap-2">
           <StateChip conversation={conversation} />
           <Chip tone="neutral">{conversation.source === "website" ? "Website" : "WhatsApp"}</Chip>
+          {conversation.customerKind ? <Chip tone="neutral">{conversation.customerKind === "new" ? "New customer" : "Existing customer"}</Chip> : null}
           <span className="min-w-0 truncate text-xs text-muted">{assigneeLabel(conversation)}</span>
         </span>
       </Link>

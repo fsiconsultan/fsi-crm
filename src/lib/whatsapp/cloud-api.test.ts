@@ -16,6 +16,18 @@ function fakeFetch(status: number, json: unknown) {
 const config = { accessToken: "test-token", phoneNumberId: "PHONE_ID" }
 
 describe("Cloud API client", () => {
+  it("sends the published FSI intake Flow with its conversation token", async () => {
+    const { fn, calls } = fakeFetch(200, { messages: [{ id: "wamid.FLOW" }] })
+    const result = await createCloudApi({ ...config, fetch: fn }).sendFlow!("6281200000001", "FLOW_ID", "Please complete the form", "Start", "fsi-intake:abc")
+    expect(result).toEqual({ ok: true, waMessageId: "wamid.FLOW" })
+    expect(JSON.parse(String(calls[0].init.body))).toMatchObject({
+      type: "interactive", interactive: { type: "flow", action: { name: "flow", parameters: {
+        flow_id: "FLOW_ID", flow_token: "fsi-intake:abc", flow_action: "navigate",
+        flow_action_payload: { screen: "FSI_INTAKE" },
+      } } },
+    })
+  })
+
   it("sends a text message and returns Meta's message id", async () => {
     const { fn, calls } = fakeFetch(200, { messages: [{ id: "wamid.OUT1" }] })
     const result = await createCloudApi({ ...config, fetch: fn }).sendText("6281200000001", "Halo")

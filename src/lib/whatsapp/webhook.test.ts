@@ -43,6 +43,39 @@ describe("GET verification", () => {
 })
 
 describe("POST delivery", () => {
+  it("accepts completed intake Flow answers only for the matching conversation", async () => {
+    const db = createMemoryStore()
+    await deliver(db.store, textMessage)
+    const conversationId = db.conversations[0].id
+    const flow = {
+      object: "whatsapp_business_account",
+      entry: [{ changes: [{ field: "messages", value: {
+        metadata: { phone_number_id: "PHONE_ID" },
+        contacts: [{ wa_id: "6281200000001", profile: { name: "Test Customer" } }],
+        messages: [{
+          id: "wamid.FLOW_1", from: "6281200000001", timestamp: "1794458460", type: "interactive",
+          interactive: { type: "nfm_reply", nfm_reply: { response_json: JSON.stringify({
+            flow_token: `fsi-intake:${conversationId}`,
+            name: "  Made Surya  ", email: "MADE@example.com", need: "Panel surya untuk vila",
+          }) } },
+        }],
+      } }] }],
+    }
+    const result = await deliver(db.store, flow)
+    expect(result.pending[0].flowAnswers).toEqual({
+      flowToken: `fsi-intake:${conversationId}`, name: "Made Surya", email: "made@example.com", need: "Panel surya untuk vila",
+    })
+    expect(db.messages.at(-1)).toMatchObject({ message_type: "text", body: "Panel surya untuk vila" })
+
+    const other = structuredClone(flow)
+    other.entry[0].changes[0].value.messages[0].id = "wamid.FLOW_2"
+    other.entry[0].changes[0].value.messages[0].interactive.nfm_reply.response_json = JSON.stringify({
+      flow_token: "fsi-intake:11111111-1111-1111-1111-111111111111",
+      name: "Wrong", email: "wrong@example.com", need: "wrong",
+    })
+    expect((await deliver(db.store, other)).pending[0].flowAnswers).toBeUndefined()
+  })
+
   it("rejects a delivery with a bad signature and stores nothing", async () => {
     const db = createMemoryStore()
     const result = await deliver(db.store, textMessage, "sha256=" + "0".repeat(64))
@@ -74,7 +107,7 @@ describe("POST delivery", () => {
       body: "Halo, saya mau tanya soal panel surya untuk villa saya.",
     })
     expect(result.pending).toEqual([
-      { conversationId: db.conversations[0].id, messageId: db.messages[0].id, assignedTo: null },
+      { conversationId: db.conversations[0].id, messageId: db.messages[0].id, assignedTo: null, inviteFlow: true },
     ])
   })
 
@@ -88,7 +121,7 @@ describe("POST delivery", () => {
     expect(db.conversations).toHaveLength(1)
     // Not answered yet, so the retry queues the same message again (the AI run
     // is claimed per conversation, so it is never answered twice).
-    expect(retry.pending).toEqual([{ ...first.pending[0], assignedTo: null }])
+    expect(retry.pending).toEqual([{ conversationId: first.pending[0].conversationId, messageId: first.pending[0].messageId, assignedTo: null }])
   })
 
   it("queues nothing on a retry once the message has been answered", async () => {

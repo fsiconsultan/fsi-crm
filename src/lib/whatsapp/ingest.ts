@@ -11,14 +11,16 @@ export type PendingReply = {
   // Set when this message opened the conversation and a rule assigned it, so
   // the route can notify that salesperson after acknowledging Meta.
   assignedTo?: string | null
+  inviteFlow?: boolean
+  flowAnswers?: InboundMessage["flowAnswers"]
 }
 
 async function openConversation(
   store: WaStore,
   message: InboundMessage,
-): Promise<{ conversation: Conversation; assignedTo: string | null }> {
+): Promise<{ conversation: Conversation; assignedTo: string | null; created: boolean }> {
   const existing = await store.getConversationByWaId(message.from)
-  if (existing) return { conversation: existing, assignedTo: null }
+  if (existing) return { conversation: existing, assignedTo: null, created: false }
 
   // First contact from this number: look for the lead it belongs to.
   const match = matchLeadByPhone(await store.findLeadsByPhoneWa(message.from), message.from)
@@ -35,6 +37,7 @@ async function openConversation(
   })
 
   if (lead) {
+    await store.saveQualification(conversation.id, lead.id, { customer_kind: "existing" })
     await safeLog(store, {
       type: "lead_linked",
       conversationId: conversation.id,
@@ -64,7 +67,7 @@ async function openConversation(
     })
   }
 
-  return { conversation, assignedTo: assignment?.salesId ?? null }
+  return { conversation, assignedTo: assignment?.salesId ?? null, created: true }
 }
 
 // Moves the conversation's "last message" fields forward only, so a late,
@@ -96,10 +99,13 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
     await touchConversation(store, existing.conversation_id, message, now)
     // Already answered (or a person replied): nothing more to queue.
     if (await store.hasOutboundAfter(existing.conversation_id, existing.created_at)) return null
-    return { conversationId: existing.conversation_id, messageId: existing.id, assignedTo: null }
+    return {
+      conversationId: existing.conversation_id, messageId: existing.id, assignedTo: null,
+      ...(message.flowAnswers?.flowToken === `fsi-intake:${existing.conversation_id}` ? { flowAnswers: message.flowAnswers } : {}),
+    }
   }
 
-  const { conversation, assignedTo } = await openConversation(store, message)
+  const { conversation, assignedTo, created } = await openConversation(store, message)
 
   const stored = await store.insertMessage({
     conversationId: conversation.id,
@@ -126,7 +132,11 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
     })
   }
 
-  return { conversationId: conversation.id, messageId: stored.id, assignedTo }
+  return {
+    conversationId: conversation.id, messageId: stored.id, assignedTo,
+    ...(created && message.messageType === "text" && !message.flowAnswers ? { inviteFlow: true } : {}),
+    ...(message.flowAnswers?.flowToken === `fsi-intake:${conversation.id}` ? { flowAnswers: message.flowAnswers } : {}),
+  }
 }
 
 const RANK: Record<MessageStatus, number> = { received: 0, pending: 0, sent: 1, delivered: 2, read: 3, failed: 1 }

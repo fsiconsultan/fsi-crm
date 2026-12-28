@@ -8,6 +8,7 @@ import { isWindowOpen } from "./window"
 export type OutboundContent =
   | { type: "text"; body: string }
   | { type: "template"; name: string; languageCode: string; body: string }
+  | { type: "flow"; flowId: string; body: string; cta: string; flowToken: string }
 
 export type OutboundInput = {
   store: WaStore
@@ -39,7 +40,7 @@ export async function sendAndRecord(input: OutboundInput): Promise<OutboundResul
 
   let result: SendResult
   let message: Message | null
-  if (content.type === "text" && !isWindowOpen(conversation.last_inbound_at, now)) {
+  if (content.type !== "template" && !isWindowOpen(conversation.last_inbound_at, now)) {
     // Meta would accept the call and fail it later; refuse up front instead.
     result = { ok: false, kind: "outside_window", code: "131047", message: FAILURE_TEXT.outside_window }
     message = await store.insertMessage({
@@ -51,10 +52,13 @@ export async function sendAndRecord(input: OutboundInput): Promise<OutboundResul
     })
   } else {
     const pending = await store.insertMessage({ ...base, waMessageId: null, status: "pending" })
-    result =
-      content.type === "text"
-        ? await api.sendText(conversation.wa_id, content.body)
-        : await api.sendTemplate(conversation.wa_id, content.name, content.languageCode)
+    result = content.type === "text"
+      ? await api.sendText(conversation.wa_id, content.body)
+      : content.type === "template"
+        ? await api.sendTemplate(conversation.wa_id, content.name, content.languageCode)
+        : api.sendFlow
+          ? await api.sendFlow(conversation.wa_id, content.flowId, content.body, content.cta, content.flowToken)
+          : { ok: false, kind: "not_configured", code: null, message: FAILURE_TEXT.not_configured }
 
     const outcome = {
       waMessageId: result.ok ? result.waMessageId : null,
