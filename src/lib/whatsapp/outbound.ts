@@ -9,6 +9,7 @@ export type OutboundContent =
   | { type: "text"; body: string }
   | { type: "template"; name: string; languageCode: string; body: string }
   | { type: "flow"; flowId: string; body: string; cta: string; flowToken: string }
+  | { type: "buttons"; body: string; buttons: Array<{ id: string; title: string }> }
 
 export type OutboundInput = {
   store: WaStore
@@ -56,9 +57,13 @@ export async function sendAndRecord(input: OutboundInput): Promise<OutboundResul
       ? await api.sendText(conversation.wa_id, content.body)
       : content.type === "template"
         ? await api.sendTemplate(conversation.wa_id, content.name, content.languageCode)
-        : api.sendFlow
-          ? await api.sendFlow(conversation.wa_id, content.flowId, content.body, content.cta, content.flowToken)
-          : { ok: false, kind: "not_configured", code: null, message: FAILURE_TEXT.not_configured }
+        : content.type === "buttons"
+          ? api.sendButtons
+            ? await api.sendButtons(conversation.wa_id, content.body, content.buttons)
+            : { ok: false, kind: "not_configured", code: null, message: FAILURE_TEXT.not_configured }
+          : api.sendFlow
+            ? await api.sendFlow(conversation.wa_id, content.flowId, content.body, content.cta, content.flowToken)
+            : { ok: false, kind: "not_configured", code: null, message: FAILURE_TEXT.not_configured }
 
     const outcome = {
       waMessageId: result.ok ? result.waMessageId : null,

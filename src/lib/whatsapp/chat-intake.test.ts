@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest"
+import { handleChatIntake } from "./chat-intake"
+import type { CloudApi } from "./cloud-api"
+import { createMemoryStore } from "./testing/memory-store"
+
+const NOW = new Date("2026-11-12T01:00:00Z")
+
+function setup() {
+  const db = createMemoryStore()
+  const sent: Array<{ type: "text" | "buttons"; body: string; buttons?: Array<{ id: string; title: string }> }> = []
+  const api: CloudApi = {
+    async sendText(_to, body) { sent.push({ type: "text", body }); return { ok: true, waMessageId: `wamid.${sent.length}` } },
+    async sendTemplate() { throw new Error("Not used") },
+    async sendButtons(_to, body, buttons) { sent.push({ type: "buttons", body, buttons }); return { ok: true, waMessageId: `wamid.${sent.length}` } },
+  }
+  return { db, api, sent }
+}
+
+describe("WhatsApp chat intake", () => {
+  it("starts with language buttons and saves each answer through to a CRM lead", async () => {
+    const { db, api, sent } = setup()
+    const conversation = await db.store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
+    let serial = 0
+    const step = (body: string, choiceId?: string, start = false) => handleChatIntake({
+      store: db.store, api, pending: { conversationId: conversation.id, messageId: `msg-${++serial}`, body, choiceId },
+      start, now: NOW,
+    })
+
+    expect(await step("Hello", undefined, true)).toBe("handled")
+    expect(sent[0]).toMatchObject({ type: "buttons", buttons: [{ id: "fsi_lang_id" }, { id: "fsi_lang_en" }] })
+    expect(await step("English", "fsi_lang_en")).toBe("handled")
+    expect(sent.at(-1)?.body).toBe("What is your full name?")
+    expect(await step("Avi Test")).toBe("handled")
+    expect(await step("bad email")).toBe("handled")
+    expect(sent.at(-1)?.body).toContain("email address")
+    expect(await step("AVI@example.com")).toBe("handled")
+    expect(await step("New customer", "fsi_kind_new")).toBe("handled")
+    expect(await step("Solar panels for my villa")).toBe("handled")
+    expect(await step("Ubud, Bali")).toBe("handled")
+    expect(await step("Villa")).toBe("handled")
+    expect(await step("Rp 4,000,000")).toBe("handled")
+    expect(await step("70%", "fsi_save_70")).toBe("handled")
+    expect(await step("Three-phase")).toBe("handled")
+    expect(await step("Yes", "fsi_battery_yes")).toBe("handled")
+    expect(await step("Next month")).toBe("complete")
+
+    const saved = await db.store.getQualification(conversation.id)
+    expect(saved?.answers).toMatchObject({
+      _intake_step: "done", preferred_language: "English", contact_name: "Avi Test",
+      contact_email: "avi@example.com", customer_kind: "new", project_need: "Solar panels for my villa",
+      location: "Ubud, Bali", property_type: "Villa", monthly_pln_bill_idr: "Rp 4,000,000",
+      expected_savings: "70%", electrical_connection: "Three-phase", battery_backup: "yes",
+      installation_timeline: "Next month",
+    })
+    expect(db.conversations[0].lead_id).toBeTruthy()
+    expect(db.leads[0].customer_name).toBe("Avi Test")
+    expect(await step("I have one more question")).toBe("continue")
+  })
+
+  it("stops asking when a salesperson takes over", async () => {
+    const { db, api, sent } = setup()
+    const conversation = await db.store.createConversation({ waId: "628117337379", profileName: null, phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString(), mode: "human" })
+    expect(await handleChatIntake({ store: db.store, api, pending: { conversationId: conversation.id, messageId: "msg", body: "Hello" }, start: true, now: NOW })).toBe("continue")
+    expect(sent).toHaveLength(0)
+  })
+
+  it("hands a chat to staff when the customer asks for a person", async () => {
+    const { db, api, sent } = setup()
+    const conversation = await db.store.createConversation({ waId: "628117337379", profileName: null, phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
+    const pending = { conversationId: conversation.id, messageId: "msg", body: "Hello" }
+    expect(await handleChatIntake({ store: db.store, api, pending, start: true, now: NOW })).toBe("handled")
+    expect(await handleChatIntake({ store: db.store, api, pending: { ...pending, body: "human" }, start: false, now: NOW })).toBe("handoff")
+    expect(db.conversations[0].mode).toBe("human")
+    expect(sent.at(-1)?.body).toContain("Tim FSI")
+  })
+})

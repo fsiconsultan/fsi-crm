@@ -22,6 +22,7 @@ export type CloudApi = {
   sendText(to: string, body: string): Promise<SendResult>
   sendTemplate(to: string, name: string, languageCode: string, bodyParams?: string[]): Promise<SendResult>
   sendFlow?(to: string, flowId: string, body: string, cta: string, flowToken: string): Promise<SendResult>
+  sendButtons?(to: string, body: string, buttons: Array<{ id: string; title: string }>): Promise<SendResult>
 }
 
 export type CloudApiConfig = {
@@ -150,6 +151,17 @@ export function createCloudApi(config: CloudApiConfig): CloudApi {
               flow_action_payload: { screen: "FSI_INTAKE" },
             },
           },
+        },
+      })
+    },
+    sendButtons(to, body, buttons) {
+      return send({
+        to,
+        type: "interactive",
+        interactive: {
+          type: "button",
+          body: { text: body },
+          action: { buttons: buttons.map((button) => ({ type: "reply", reply: button })) },
         },
       })
     },

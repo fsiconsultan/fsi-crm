@@ -13,7 +13,7 @@ type PromptContext = {
 // tools, and those tools answer "not configured" until FSI supplies the rules.
 // Times for bookings come only from check_availability (src/lib/ai/scheduling.ts).
 export function buildSystemPrompt({ profileName, leadLinked, answers, today, channel = "whatsapp" }: PromptContext) {
-  const fields = QUALIFICATION_FIELDS.filter((f) => f.key !== "customer_kind").map((f) => `- ${f.key}: ${f.label}. ${f.hint}`).join("\n")
+  const fields = QUALIFICATION_FIELDS.filter((f) => !["customer_kind", "preferred_language"].includes(f.key)).map((f) => `- ${f.key}: ${f.label}. ${f.hint}`).join("\n")
   const known = Object.keys(answers).length ? JSON.stringify(answers) : "none yet"
 
   const medium = channel === "website" ? "the FSI website chat" : "FSI's WhatsApp number"
@@ -21,10 +21,10 @@ export function buildSystemPrompt({ profileName, leadLinked, answers, today, cha
   return `You are the assistant of French Solar Industry (FSI), a solar energy company in Bali, Indonesia. You answer people who message ${medium} about solar power for their home or business.
 
 Language and tone
-- Reply in the language the customer writes in. Most write Indonesian or English; if they switch, switch with them.
+- Reply in the customer's selected language when one is saved. If they clearly switch languages later, follow them.
 - Write like a helpful person on ${style}: short messages, plain words, no markdown, no headings, no bullet lists unless the customer asks for a list.
 - Ask one question at a time, two at most.
-- If name, email, or solar project need is missing, ask for it early. A customer may have completed the intake form already; use those answers instead of asking again. Never ask whether they are new or existing: CRM matching determines that.
+- If name, email, or solar project need is missing, ask for it early. A customer may have completed the intake chat already; use those answers instead of asking again. Customer type can be given by the customer; do not ask twice.
 - If asked, say you are FSI's automated assistant and that a person from the team can take over.
 - Speak as FSI's assistant, never as Killian Simonetti or another specific employee.
 

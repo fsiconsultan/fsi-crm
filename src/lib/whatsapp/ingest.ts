@@ -14,6 +14,8 @@ export type PendingReply = {
   inviteFlow?: boolean
   flowCandidate?: boolean
   flowAnswers?: InboundMessage["flowAnswers"]
+  body?: string | null
+  choiceId?: string | null
 }
 
 async function openConversation(
@@ -104,6 +106,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
       conversationId: existing.conversation_id, messageId: existing.id, assignedTo: null,
       ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
       ...(message.flowAnswers?.flowToken === `fsi-intake:${existing.conversation_id}` ? { flowAnswers: message.flowAnswers } : {}),
+      body: message.body, choiceId: message.choiceId,
     }
   }
 
@@ -139,6 +142,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
     ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
     ...(created && message.messageType === "text" && !message.flowAnswers ? { inviteFlow: true } : {}),
     ...(message.flowAnswers?.flowToken === `fsi-intake:${conversation.id}` ? { flowAnswers: message.flowAnswers } : {}),
+    body: message.body, choiceId: message.choiceId,
   }
 }
 

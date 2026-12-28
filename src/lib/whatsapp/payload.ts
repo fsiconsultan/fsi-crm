@@ -9,7 +9,7 @@ type RawMessage = {
   type?: string
   text?: { body?: string }
   button?: { text?: string }
-  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string }; nfm_reply?: { response_json?: string } }
+  interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }
   image?: { caption?: string }
   video?: { caption?: string }
   document?: { caption?: string }
@@ -47,6 +47,7 @@ export type InboundMessage = {
   body: string | null
   timestamp: string | null
   flowAnswers?: { name: string; email: string; need: string; flowToken: string }
+  choiceId?: string | null
 }
 
 export type StatusUpdate = {
@@ -104,6 +105,7 @@ function readMessage(raw: RawMessage, value: RawValue): InboundMessage | null {
     body: words ?? caption,
     timestamp: toIso(raw.timestamp),
     flowAnswers,
+    choiceId: raw.interactive?.button_reply?.id ?? raw.interactive?.list_reply?.id ?? null,
   }
 }
 

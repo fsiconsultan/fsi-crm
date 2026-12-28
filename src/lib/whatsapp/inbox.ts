@@ -147,6 +147,7 @@ export type LeadCandidate = { id: number; customer_name: string | null; phone: s
 
 export type ThreadData = {
   conversation: ConversationSummary
+  customerLead: { id: number; customer_name: string | null; email: string | null; status: string | null; source: string | null; location: string | null } | null
   messages: Message[]
   senders: Record<string, string>
   qualification: Qualification | null
@@ -199,19 +200,23 @@ export async function loadThread(conversationId: string, viewerId: string): Prom
   const senderIds = [...new Set((messages.data ?? []).map((m) => m.sender_sales_id).filter((id): id is string => !!id))]
 
   // RLS trims both lists to what this user may see; a missing name is shown as "FSI staff".
-  const [candidates, senders] = await Promise.all([
+  const [candidates, senders, customerLead] = await Promise.all([
     candidateIds.length
       ? db.from("leads").select("id, customer_name, phone").in("id", candidateIds).order("id")
       : Promise.resolve({ data: [] as LeadCandidate[], error: null }),
     senderIds.length
       ? db.from("sales_users").select("id, name").in("id", senderIds)
       : Promise.resolve({ data: [] as Array<{ id: string; name: string | null }>, error: null }),
+    row.lead_id
+      ? db.from("leads").select("id, customer_name, email, status, source, location").eq("id", row.lead_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ])
 
   return {
     state: "ready",
     data: {
       conversation: row,
+      customerLead: customerLead.data,
       messages: (messages.data ?? []).reverse(),
       senders: Object.fromEntries((senders.data ?? []).map((s) => [s.id, s.name ?? "FSI staff"])),
       qualification: qualification.data,

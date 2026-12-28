@@ -96,8 +96,9 @@ export async function findOrCreateLead(ctx: ToolContext, args: Args) {
 
   const existing = await store.getQualification(conversation.id)
   await store.saveQualification(conversation.id, link.leadId, {
+    ...((existing?.answers && typeof existing.answers === "object" && !Array.isArray(existing.answers)) ? existing.answers : {}),
     ...cleanAnswers(existing?.answers),
-    customer_kind: created ? "new" : "existing",
+    customer_kind: cleanAnswers(existing?.answers).customer_kind ?? (created ? "new" : "existing"),
   })
 
   return { status: created ? "created" : "linked", lead_id: link.leadId }
@@ -112,7 +113,10 @@ export async function saveQualificationAnswers(ctx: ToolContext, args: Args) {
 
   const existing = await store.getQualification(conversation.id)
   const merged: QualificationAnswers = { ...cleanAnswers(existing?.answers), ...incoming }
-  await store.saveQualification(conversation.id, conversation.lead_id, merged)
+  await store.saveQualification(conversation.id, conversation.lead_id, {
+    ...((existing?.answers && typeof existing.answers === "object" && !Array.isArray(existing.answers)) ? existing.answers : {}),
+    ...merged,
+  })
 
   return { status: "saved", still_missing: missingAnswers(merged) }
 }
