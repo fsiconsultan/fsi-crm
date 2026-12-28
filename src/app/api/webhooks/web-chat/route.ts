@@ -61,13 +61,14 @@ export async function GET(request: Request) {
   const [thread, conversation] = await Promise.all([
     db.from("wa_messages").select("id, direction, sender_type, body, message_type, created_at, status")
       .eq("conversation_id", session.data.conversation_id).order("created_at").limit(100),
-    db.from("wa_conversations").select("mode, taken_over_by")
+    db.from("wa_conversations").select("mode, taken_over_by, last_read_at")
       .eq("id", session.data.conversation_id).single(),
   ])
   if (thread.error || conversation.error) return json(origin, { error: "Could not load chat." }, 503)
   return json(origin, {
     messages: (thread.data ?? []).filter((m) => m.status !== "failed").map((m) => {
-      if (m.message_type !== "image") return m
+      const chatStatus = conversation.data?.last_read_at && new Date(conversation.data.last_read_at).getTime() >= new Date(m.created_at).getTime() ? "seen" : "sent"
+      if (m.message_type !== "image") return m.direction === "inbound" ? { ...m, chat_status: chatStatus } : m
       const encoded = m.body?.split("\n")[1]?.replace(/^Customer caption: /, "")
       let caption = ""
       try {
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
         }
       }
       catch { /* An older photo has no caption. */ }
-      return { ...m, photo_caption: caption }
+      return { ...m, photo_caption: caption, ...(m.direction === "inbound" ? { chat_status: chatStatus } : {}) }
     }),
     handledBy: conversation.data?.mode === "human" ? "team" : "assistant",
   })
