@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     .eq("token_hash", hash(token)).gt("expires_at", new Date().toISOString()).maybeSingle()
   if (session.error || !session.data) return json(origin, { error: "Chat session expired. Please start a new chat." }, 401)
   const [thread, conversation] = await Promise.all([
-    db.from("wa_messages").select("id, direction, sender_type, body, created_at, status")
+    db.from("wa_messages").select("id, direction, sender_type, body, message_type, created_at, status")
       .eq("conversation_id", session.data.conversation_id).order("created_at").limit(100),
     db.from("wa_conversations").select("mode, taken_over_by")
       .eq("id", session.data.conversation_id).single(),
