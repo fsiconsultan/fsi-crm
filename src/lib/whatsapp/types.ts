@@ -28,6 +28,7 @@ export type EventType =
   | "status_changed"
   | "status_change_refused"
   | "status_change_failed"
+  | "pipeline_suggested"
   | "handoff_requested"
   | "takeover"
   | "handback"

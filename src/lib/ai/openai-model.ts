@@ -30,9 +30,9 @@ function toOpenAi(message: ChatMessage): OpenAI.Chat.Completions.ChatCompletionM
 
 // Returns null until both OPENAI_API_KEY and OPENAI_MODEL are set. The caller
 // logs that; it never falls back to a canned reply.
-export function openAiModelFromEnv(): ChatModel | null {
+export function openAiModelFromEnv(configuredModel?: string | null): ChatModel | null {
   const apiKey = process.env.OPENAI_API_KEY
-  const model = process.env.OPENAI_MODEL
+  const model = configuredModel || process.env.OPENAI_MODEL
   if (!apiKey || !model) return null
 
   // The SDK default is a 10-minute timeout with 2 retries, far past what one

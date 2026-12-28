@@ -3,8 +3,9 @@ import type { Conversation, Message } from "@/lib/whatsapp/types"
 import type { ChatMessage, ChatModel } from "./model"
 import { buildSystemPrompt } from "./prompt"
 import { cleanAnswers } from "./qualification"
+import type { RuntimeAiConfig } from "./runtime-config"
 import type { ScheduleBooking } from "./seams"
-import { TOOLS, type Notice, type ToolContext } from "./tools"
+import { requestHumanHandoff, TOOLS, type Notice, type ToolContext } from "./tools"
 
 const HISTORY_LIMIT = 30
 const MAX_ROUNDS = 6
@@ -49,6 +50,7 @@ export async function runAgent(input: {
   deadline: number
   // The schedule service for the scheduling tools; null or missing means not set up.
   booking?: ScheduleBooking | null
+  runtime?: RuntimeAiConfig | null
 }): Promise<AgentResult> {
   const { store, model, now } = input
   const ctx: ToolContext = {
@@ -65,6 +67,18 @@ export async function runAgent(input: {
     store.getQualification(ctx.conversation.id),
   ])
 
+  const latestInbound = [...history].reverse().find((message) => message.direction === "inbound")
+  const keyword = input.runtime?.settings.handover_keywords.find((entry) =>
+    entry.trim() && latestInbound?.body?.toLocaleLowerCase().includes(entry.trim().toLocaleLowerCase()))
+  if (keyword) {
+    await requestHumanHandoff(ctx, { reason: `Customer used the configured handover keyword: ${keyword}` })
+    const language = cleanAnswers(qualification?.answers).preferred_language
+    const settings = input.runtime?.settings
+    const reply = language === "French" ? settings?.handover_message_fr
+      : language === "Indonesian" ? settings?.handover_message_id : settings?.handover_message_en
+    return { reply: reply || (language === "French" ? "Un membre de l'équipe FSI vous répondra ici." : language === "Indonesian" ? "Tim FSI akan membalas Anda di sini." : "An FSI team member will reply here."), handoffRequested: true, stopped: false }
+  }
+
   const messages: ChatMessage[] = [
     {
       role: "system",
@@ -74,12 +88,22 @@ export async function runAgent(input: {
         answers: cleanAnswers(qualification?.answers),
         today: now.toISOString().slice(0, 10),
         channel: ctx.conversation.source === "website" ? "website" : "whatsapp",
+        runtime: input.runtime,
       }),
     },
     ...history.map(toChat).filter((m): m is ChatMessage => m !== null),
   ]
 
-  const specs = TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters }))
+  const suggestionTool = input.runtime?.triggers.length ? {
+    name: "suggest_pipeline_stage",
+    description: "Suggest a CRM pipeline stage when a configured trigger clearly matches. Staff must review; this never changes the lead status.",
+    parameters: {
+      type: "object",
+      properties: { rule_id: { type: "string", enum: input.runtime.triggers.map((rule) => rule.id) } },
+      required: ["rule_id"], additionalProperties: false,
+    },
+  } : null
+  const specs = [...TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters })), ...(suggestionTool ? [suggestionTool] : [])]
 
   // A person took over during the run: stop before doing anything else. The AI's
   // own handoff also sets mode human; that only counts once someone is named.
@@ -103,10 +127,26 @@ export async function runAgent(input: {
     for (const call of reply.toolCalls) {
       let result: unknown
       try {
-        const tool = TOOLS.find((t) => t.name === call.name)
-        if (!tool) throw new Error(`Unknown tool ${call.name}`)
         const args = call.arguments ? JSON.parse(call.arguments) : {}
-        result = await tool.run(ctx, args && typeof args === "object" ? args : {})
+        if (call.name === "suggest_pipeline_stage") {
+          const rule = input.runtime?.triggers.find((item) => item.id === args.rule_id)
+          if (!rule || !suggestionTool) throw new Error("Unknown pipeline trigger rule")
+          if (!ctx.conversation.lead_id) {
+            result = { status: "refused", reason: "Link a lead first." }
+          } else {
+            await safeLog(store, {
+              type: "pipeline_suggested", conversationId: ctx.conversation.id,
+              leadId: ctx.conversation.lead_id, severity: "info", needsReview: true,
+              summary: `AI suggested ${rule.target_status} for lead #${ctx.conversation.lead_id}; staff review required.`,
+              detail: { rule_id: rule.id, rule_name: rule.name, target_status: rule.target_status },
+            })
+            result = { status: "suggested_for_review", target_status: rule.target_status }
+          }
+        } else {
+          const tool = TOOLS.find((t) => t.name === call.name)
+          if (!tool) throw new Error(`Unknown tool ${call.name}`)
+          result = await tool.run(ctx, args && typeof args === "object" ? args : {})
+        }
       } catch (error) {
         const reason = error instanceof Error ? error.message : "Unknown error"
         await safeLog(store, {

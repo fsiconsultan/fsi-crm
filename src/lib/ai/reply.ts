@@ -8,6 +8,7 @@ import { runAgent } from "./agent"
 import type { Notice } from "./tools"
 import type { ChatModel } from "./model"
 import type { ScheduleBooking } from "./seams"
+import type { RuntimeAiConfig } from "./runtime-config"
 
 export type ReplyDeps = {
   store: WaStore
@@ -29,6 +30,8 @@ export type ReplyDeps = {
   // Lets the assistant check availability and book, move or cancel its own
   // bookings (owner approved 2026-11-13). Null or missing: "not set up".
   booking?: ScheduleBooking | null
+  loadAiRuntimeConfig?: () => Promise<RuntimeAiConfig | null>
+  modelFromRuntime?: (runtime: RuntimeAiConfig | null) => ChatModel | null
 }
 
 export type ReplyOutcome =
@@ -57,7 +60,7 @@ const MAX_RESTARTS = 2
 // A run that cannot claim stops: the run holding the claim re-checks for newer
 // messages before it sends and again after it releases the claim.
 export async function answerInbound(pending: PendingReply, deps: ReplyDeps, depth = 0): Promise<ReplyOutcome> {
-  const { store, api, model } = deps
+  const { store, api } = deps
   const deadline = deps.deadline ?? Date.now() + DEFAULT_RUN_MS
   const conversationId = pending.conversationId
   const notices: Notice[] = []
@@ -87,6 +90,8 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
     // The customer sent another message since; that one's run answers both.
     if ((await store.latestInboundMessageId(conversationId)) !== pending.messageId) return "skipped_superseded"
 
+    const runtime = await deps.loadAiRuntimeConfig?.() ?? null
+    const model = deps.modelFromRuntime ? deps.modelFromRuntime(runtime) : deps.model
     if (!model) {
       if (!(await store.hasOpenEvent(conversationId, "ai_not_configured"))) {
         await safeLog(store, {
@@ -122,6 +127,7 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
         notices,
         deadline,
         booking: deps.booking,
+        runtime,
       })
 
       if (stopped) {

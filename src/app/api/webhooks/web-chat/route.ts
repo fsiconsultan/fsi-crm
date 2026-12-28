@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { after } from "next/server"
 import { openAiModelFromEnv } from "@/lib/ai/openai-model"
 import { answerInbound } from "@/lib/ai/reply"
+import { loadAiRuntimeConfig } from "@/lib/ai/runtime-config"
 import { normalizePhone } from "@/lib/phone"
 import { notifierFromEnv } from "@/lib/push/server"
 import { siteVisitBooking } from "@/lib/schedules/ai-booking"
@@ -200,8 +201,9 @@ export async function POST(request: Request) {
       return !setting.error && setting.data?.website_enabled === true
     }
     await answerInbound({ conversationId, messageId: message.id }, {
-      store, api: null, model: openAiModelFromEnv(), now: () => new Date(),
+      store, api: null, model: null, modelFromRuntime: (runtime) => openAiModelFromEnv(runtime?.settings.model), now: () => new Date(),
       isAutoChatEnabled, notifier: notifierFromEnv(db), deadline: Date.now() + 50_000,
+      loadAiRuntimeConfig: () => loadAiRuntimeConfig(db),
       booking: siteVisitBooking(new URL(request.url).origin),
     })
   })

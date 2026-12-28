@@ -23,10 +23,12 @@ export type Database = {
           enabled: boolean
           website_enabled: boolean
           greeting_en: string | null
+          greeting_fr: string | null
           greeting_id: string | null
           handover_keywords: string[]
           handover_max_failed_answers: number
           handover_message_en: string | null
+          handover_message_fr: string | null
           handover_message_id: string | null
           handover_on_human_request: boolean
           id: number
@@ -44,10 +46,12 @@ export type Database = {
           enabled?: boolean
           website_enabled?: boolean
           greeting_en?: string | null
+          greeting_fr?: string | null
           greeting_id?: string | null
           handover_keywords?: string[]
           handover_max_failed_answers?: number
           handover_message_en?: string | null
+          handover_message_fr?: string | null
           handover_message_id?: string | null
           handover_on_human_request?: boolean
           id?: number
@@ -65,10 +69,12 @@ export type Database = {
           enabled?: boolean
           website_enabled?: boolean
           greeting_en?: string | null
+          greeting_fr?: string | null
           greeting_id?: string | null
           handover_keywords?: string[]
           handover_max_failed_answers?: number
           handover_message_en?: string | null
+          handover_message_fr?: string | null
           handover_message_id?: string | null
           handover_on_human_request?: boolean
           id?: number

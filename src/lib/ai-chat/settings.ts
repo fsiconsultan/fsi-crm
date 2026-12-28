@@ -28,9 +28,10 @@ export const TONES = [
 export type Tone = (typeof TONES)[number]["value"]
 
 export const LANGUAGE_MODES = [
-  { value: "auto", label: "Match the customer (English or Indonesian)" },
+  { value: "auto", label: "Match the customer (English, Indonesian, or French)" },
   { value: "en", label: "Always English" },
   { value: "id", label: "Always Indonesian" },
+  { value: "fr", label: "Always French" },
 ] as const
 export type LanguageMode = (typeof LANGUAGE_MODES)[number]["value"]
 
@@ -94,6 +95,7 @@ export function parsePersona(form: FormData) {
   const language_mode = text(form, "language_mode")
   const greeting_en = text(form, "greeting_en")
   const greeting_id = text(form, "greeting_id")
+  const greeting_fr = text(form, "greeting_fr")
   const rules = text(form, "rules")
   const fieldErrors: FieldErrors = {}
 
@@ -105,6 +107,7 @@ export function parsePersona(form: FormData) {
   if (!LANGUAGE_MODES.some((m) => m.value === language_mode)) fieldErrors.language_mode = "Choose a language."
   if (greeting_en.length > 500) fieldErrors.greeting_en = "Keep the greeting under 500 characters."
   if (greeting_id.length > 500) fieldErrors.greeting_id = "Keep the greeting under 500 characters."
+  if (greeting_fr.length > 500) fieldErrors.greeting_fr = "Keep the greeting under 500 characters."
   if (rules.length > 4000) fieldErrors.rules = "Keep the rules under 4,000 characters."
 
   return done(
@@ -116,6 +119,7 @@ export function parsePersona(form: FormData) {
       language_mode,
       greeting_en: orNull(greeting_en),
       greeting_id: orNull(greeting_id),
+      greeting_fr: orNull(greeting_fr),
       rules: orNull(rules),
     },
     fieldErrors,
@@ -139,6 +143,7 @@ export function parseHandover(form: FormData) {
   const failed = Number(failedRaw)
   const message_en = text(form, "handover_message_en")
   const message_id = text(form, "handover_message_id")
+  const message_fr = text(form, "handover_message_fr")
   const fieldErrors: FieldErrors = {}
 
   if (keywords.length > 50) fieldErrors.handover_keywords = "Use at most 50 keywords."
@@ -148,6 +153,7 @@ export function parseHandover(form: FormData) {
   }
   if (message_en.length > 500) fieldErrors.handover_message_en = "Keep the message under 500 characters."
   if (message_id.length > 500) fieldErrors.handover_message_id = "Keep the message under 500 characters."
+  if (message_fr.length > 500) fieldErrors.handover_message_fr = "Keep the message under 500 characters."
 
   return done(
     {
@@ -156,6 +162,7 @@ export function parseHandover(form: FormData) {
       handover_on_human_request: form.get("handover_on_human_request") === "on",
       handover_message_en: orNull(message_en),
       handover_message_id: orNull(message_id),
+      handover_message_fr: orNull(message_fr),
     },
     fieldErrors,
   )

@@ -1,6 +1,7 @@
 import { after } from "next/server"
 import { openAiModelFromEnv } from "@/lib/ai/openai-model"
 import { answerInbound } from "@/lib/ai/reply"
+import { loadAiRuntimeConfig } from "@/lib/ai/runtime-config"
 import { findOrCreateLead } from "@/lib/ai/tools"
 import { cleanAnswers } from "@/lib/ai/qualification"
 import { notifierFromEnv } from "@/lib/push/server"
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
         return data?.enabled === true
       }
       const api = cloudApiFromEnv()
-      const deps = { store, api, model: openAiModelFromEnv(), isAutoChatEnabled, now: () => new Date(), notifier, deadline, booking }
+      const deps = { store, api, model: null, modelFromRuntime: (runtime: Awaited<ReturnType<typeof loadAiRuntimeConfig>>) => openAiModelFromEnv(runtime?.settings.model), isAutoChatEnabled, loadAiRuntimeConfig: () => loadAiRuntimeConfig(admin), now: () => new Date(), notifier, deadline, booking }
       for (const item of pending) {
         if (item.flowAnswers) {
           try {

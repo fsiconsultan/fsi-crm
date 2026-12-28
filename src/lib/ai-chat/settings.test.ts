@@ -40,8 +40,10 @@ describe("parsePersona", () => {
     expect(parsed).toMatchObject({ ok: true, value: { tone: "natural", tone_custom: null } })
   })
 
-  it("requires a description for a custom tone and a known language", () => {
-    const parsed = parsePersona(form({ ...base, tone: "custom", language_mode: "fr" }))
+  it("accepts French and requires a description for a custom tone", () => {
+    const french = parsePersona(form({ ...base, language_mode: "fr", greeting_fr: "Bonjour" }))
+    expect(french).toMatchObject({ ok: true, value: { language_mode: "fr", greeting_fr: "Bonjour" } })
+    const parsed = parsePersona(form({ ...base, tone: "custom", language_mode: "unknown" }))
     expect(parsed.ok).toBe(false)
     if (!parsed.ok) expect(Object.keys(parsed.fieldErrors).sort()).toEqual(["language_mode", "tone_custom"])
   })

@@ -172,6 +172,18 @@ export function PersonaCard({ settings }: { settings: ChatSettings }) {
           </Field>
         </div>
 
+        <Field label="Greeting in French" htmlFor="greeting_fr" error={errors.greeting_fr}>
+          <textarea
+            id="greeting_fr"
+            name="greeting_fr"
+            lang="fr"
+            defaultValue={settings.greeting_fr ?? ""}
+            rows={3}
+            className={textareaClass}
+            {...fieldAria("greeting_fr", errors.greeting_fr)}
+          />
+        </Field>
+
         <Field
           label="Rules and forbidden topics"
           htmlFor="rules"
@@ -235,7 +247,7 @@ export function HandoverCard({ settings }: { settings: ChatSettings }) {
           label="Keywords"
           htmlFor="handover_keywords"
           error={errors.handover_keywords}
-          hint="One per line or separated by commas, in English and Indonesian. A message containing one goes to a person."
+          hint="One per line or separated by commas, in English, Indonesian, or French. A message containing one goes to a person."
         >
           <textarea
             id="handover_keywords"
@@ -270,6 +282,18 @@ export function HandoverCard({ settings }: { settings: ChatSettings }) {
             />
           </Field>
         </div>
+
+        <Field label="Message to the customer, French" htmlFor="handover_message_fr" error={errors.handover_message_fr}>
+          <textarea
+            id="handover_message_fr"
+            name="handover_message_fr"
+            lang="fr"
+            defaultValue={settings.handover_message_fr ?? ""}
+            rows={2}
+            className={textareaClass}
+            {...fieldAria("handover_message_fr", errors.handover_message_fr)}
+          />
+        </Field>
 
         <SaveRow state={state} pending={pending} label="Save handover rules" />
       </form>
