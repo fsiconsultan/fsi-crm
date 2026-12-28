@@ -4,6 +4,7 @@ import type { CustomerFilters } from "@/components/customers/filters"
 import { createClient } from "@/lib/supabase/server"
 import type { Tables } from "@/lib/supabase/database.types"
 import { attentionOf } from "@/lib/whatsapp/inbox"
+import type { Qualification } from "@/lib/whatsapp/types"
 
 // A "customer" is a row in `leads`; there is no separate customers table.
 
@@ -153,7 +154,7 @@ export type ChatMessage = Pick<
 
 export type CustomerChatConversation = Pick<
   Tables<"wa_conversations">,
-  "id" | "mode" | "taken_over_by" | "assigned_sales_id" | "last_inbound_at" | "last_message_at" | "profile_name" | "wa_id"
+  "id" | "mode" | "taken_over_by" | "assigned_sales_id" | "last_inbound_at" | "last_message_at" | "profile_name" | "wa_id" | "source"
 > & { assignee: { id: string; name: string | null } | null }
 
 export type CustomerChat =
@@ -166,12 +167,13 @@ export type CustomerChat =
       attention: ReturnType<typeof attentionOf>
       /** Oldest first, at most CHAT_MESSAGES_SHOWN. */
       messages: ChatMessage[]
+      qualification: Qualification | null
       /** Staff names by id for the messages people sent; RLS may hide some. */
       senders: Map<string, string>
     }
 
 /**
- * This customer's latest WhatsApp conversation (linked by `lead_id`, see
+ * This customer's latest WhatsApp or website conversation (linked by `lead_id`, see
  * docs/whatsapp.md) and its last few messages. Read as the signed-in user, so
  * RLS decides whether the chat is visible at all.
  */
@@ -181,7 +183,7 @@ export async function getCustomerChat(leadId: number, viewerId: string): Promise
   const { data: conversation, error } = await supabase
     .from("wa_conversations")
     .select(
-      "id, mode, taken_over_by, assigned_sales_id, last_inbound_at, last_message_at, profile_name, wa_id, assignee:sales_users!wa_conversations_assigned_sales_id_fkey(id, name)",
+      "id, mode, taken_over_by, assigned_sales_id, last_inbound_at, last_message_at, profile_name, wa_id, source, assignee:sales_users!wa_conversations_assigned_sales_id_fkey(id, name)",
     )
     .eq("lead_id", leadId)
     .order("last_message_at", { ascending: false, nullsFirst: false })
@@ -191,14 +193,19 @@ export async function getCustomerChat(leadId: number, viewerId: string): Promise
   if (error) return isMissingTable(error) ? { state: "not_set_up" } : { state: "error", message: error.message }
   if (!conversation) return { state: "none" }
 
-  const { data: messages, error: messagesError } = await supabase
-    .from("wa_messages")
-    .select("id, body, message_type, sender_type, sender_sales_id, created_at, status")
-    .eq("conversation_id", conversation.id)
-    .order("created_at", { ascending: false })
-    .limit(CHAT_MESSAGES_SHOWN)
+  const [messagesResult, qualificationResult] = await Promise.all([
+    supabase.from("wa_messages")
+      .select("id, body, message_type, sender_type, sender_sales_id, created_at, status")
+      .eq("conversation_id", conversation.id)
+      .order("created_at", { ascending: false })
+      .limit(CHAT_MESSAGES_SHOWN),
+    supabase.from("wa_qualifications").select("*")
+      .eq("conversation_id", conversation.id).maybeSingle(),
+  ])
+  const { data: messages, error: messagesError } = messagesResult
 
   if (messagesError) return { state: "error", message: messagesError.message }
+  if (qualificationResult.error) return { state: "error", message: qualificationResult.error.message }
 
   const senderIds = [...new Set((messages ?? []).flatMap((m) => (m.sender_sales_id ? [m.sender_sales_id] : [])))]
   const { data: people } = senderIds.length
@@ -210,6 +217,7 @@ export async function getCustomerChat(leadId: number, viewerId: string): Promise
     conversation,
     attention: attentionOf(conversation, viewerId),
     messages: (messages ?? []).reverse(),
+    qualification: qualificationResult.data,
     senders: new Map((people ?? []).flatMap((p) => (p.name ? [[p.id, p.name] as const] : []))),
   }
 }

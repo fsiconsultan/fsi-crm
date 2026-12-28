@@ -2,6 +2,7 @@ import { answeredBy } from "@/components/dashboard/chats-card"
 import { Chip } from "@/components/inbox/chips"
 import { ATTENTION } from "@/components/inbox/conversation-list"
 import { formatRelative } from "@/components/inbox/format"
+import { QualificationPanel } from "@/components/inbox/qualification-panel"
 import { Card, CardHeader, CardHeaderLink } from "@/components/ui/card"
 import { EmptyState, ErrorState } from "@/components/ui/states"
 import { buttonClass } from "@/components/ui/button"
@@ -28,12 +29,13 @@ function MessageBody({ message }: { message: ChatMessage }) {
   return <p className="text-[13px] text-muted">No text ({message.message_type})</p>
 }
 
-/** "WhatsApp": the latest messages of this customer's conversation and who is answering it. */
+/** The latest website or WhatsApp conversation and who is answering it. */
 export function ChatCard({ chat, viewerId, retryHref }: { chat: CustomerChat; viewerId: string; retryHref: string }) {
   const action = chat.state === "ready" ? <CardHeaderLink href={`/inbox/${chat.conversation.id}`}>Open in Inbox</CardHeaderLink> : undefined
+  const source = chat.state === "ready" && chat.conversation.source === "website" ? "Website chat" : "WhatsApp"
   return (
     <Card className="max-md:p-4">
-      <CardHeader title="WhatsApp" meta="Latest messages with this customer" action={action} />
+      <CardHeader title={source} meta="Latest messages with this customer" action={action} />
       <ChatBody chat={chat} viewerId={viewerId} retryHref={retryHref} />
     </Card>
   )
@@ -64,8 +66,8 @@ function ChatBody({ chat, viewerId, retryHref }: { chat: CustomerChat; viewerId:
   if (chat.state === "none") {
     return (
       <EmptyState
-        title="No WhatsApp chat with this customer yet."
-        detail="When they write to the FSI WhatsApp number from the phone saved here, the chat is linked and shows in this card. To start one, use the WhatsApp button."
+        title="No chat with this customer yet."
+        detail="When they write through the FSI website or WhatsApp, their chat is linked and shows in this card."
       />
     )
   }
@@ -75,6 +77,7 @@ function ChatBody({ chat, viewerId, retryHref }: { chat: CustomerChat; viewerId:
   return (
     <div className="flex flex-col gap-3">
       <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+        <Chip tone="neutral">{chat.conversation.source === "website" ? "Website" : "WhatsApp"}</Chip>
         {chat.attention ? <Chip>{ATTENTION[chat.attention]}</Chip> : null}
         <span>{staff ? `Answered by ${staff}` : "Nobody has taken over yet"}</span>
       </p>
@@ -98,6 +101,9 @@ function ChatBody({ chat, viewerId, retryHref }: { chat: CustomerChat; viewerId:
           ))}
         </ol>
       )}
+      <div className="border-t border-line pt-3">
+        <QualificationPanel qualification={chat.qualification} />
+      </div>
     </div>
   )
 }

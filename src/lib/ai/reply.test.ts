@@ -193,6 +193,8 @@ describe("AI reply", () => {
       location: "Canggu",
       electrical_connection: "7.700 VA, 1 phase",
       expected_savings: "Turun setengahnya",
+      battery_backup: "Perlu cadangan saat PLN padam",
+      installation_timeline: "Dalam tiga bulan",
       contact_name: "Budi",
       contact_email: "budi@example.com",
       project_need: "Panel surya untuk vila",
