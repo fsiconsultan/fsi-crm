@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { cn } from "@/lib/cn"
 import type { Message } from "@/lib/whatsapp/types"
 import { formatDateTime } from "./format"
@@ -47,13 +48,18 @@ function senderLabel(message: Message, senders: Record<string, string>) {
   return (message.sender_sales_id && senders[message.sender_sales_id]) || "FSI staff"
 }
 
-function MessageBody({ message }: { message: Message }) {
+function MessageBody({ message, websiteLeadId }: { message: Message; websiteLeadId: number | null }) {
   if (message.body === null) {
     return (
       <p className="text-sm italic text-muted">[{message.message_type} message, open WhatsApp to view it]</p>
     )
   }
-  return <p className="whitespace-pre-wrap text-sm text-ink [overflow-wrap:anywhere]">{message.body}</p>
+  return <>
+    <p className="whitespace-pre-wrap text-sm text-ink [overflow-wrap:anywhere]">{message.body}</p>
+    {message.message_type === "image" && websiteLeadId ? (
+      <Link href={`/customers/${websiteLeadId}`} className="mt-1 inline-block text-sm font-medium text-accent underline">View meter photo in customer record</Link>
+    ) : null}
+  </>
 }
 
 function FailureDetail({ message }: { message: Message }) {
@@ -69,10 +75,12 @@ export function MessageBubble({
   message,
   senders,
   now,
+  websiteLeadId = null,
 }: {
   message: Message
   senders: Record<string, string>
   now: Date
+  websiteLeadId?: number | null
 }) {
   const kind = kindOf(message)
   const delivery = kind === "outbound" ? deliveryLabel(message, now) : undefined
@@ -83,7 +91,7 @@ export function MessageBubble({
         {kind === "inbound" ? null : (
           <p className="text-xs font-medium text-ink">{senderLabel(message, senders)}</p>
         )}
-        <MessageBody message={message} />
+        <MessageBody message={message} websiteLeadId={websiteLeadId} />
         {kind === "failed" ? <FailureDetail message={message} /> : null}
         <p className={cn("mt-1 text-xs tabular-nums", meta[kind])}>
           <time dateTime={message.created_at}>{formatDateTime(message.created_at)}</time>

@@ -11,7 +11,8 @@ function Messages({ data, now }: { data: ThreadData; now: Date }) {
   return (
     <ol className="flex flex-col gap-2">
       {data.messages.map((message) => (
-        <MessageBubble key={message.id} message={message} senders={data.senders} now={now} />
+        <MessageBubble key={message.id} message={message} senders={data.senders} now={now}
+          websiteLeadId={data.conversation.source === "website" ? data.conversation.lead_id : null} />
       ))}
     </ol>
   )
