@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { saveAutoChat, saveWebsiteAutoChat, saveHandover, savePersona } from "@/app/(app)/ai-chat/actions"
+import { saveAutoChat, saveWebsiteAutoChat, saveFlowTestNumbers, saveHandover, savePersona } from "@/app/(app)/ai-chat/actions"
 import { Card, CardHeader } from "@/components/ui/card"
 import { Field, fieldAria, inputClass } from "@/components/ui/field"
 import { PillSelect } from "@/components/ui/pill-select"
@@ -77,6 +77,23 @@ export function WebsiteAutoChatCard({ settings }: { settings: ChatSettings }) {
           <span>Let the AI answer website visitors</span>
         </label>
         <SaveRow state={state} pending={pending} label="Save website chat" />
+      </form>
+    </Card>
+  )
+}
+
+export function FlowTestNumbersCard({ numbers }: { numbers: string[] }) {
+  const { state, pending, onSubmit, errors } = useSettingsForm(saveFlowTestNumbers)
+  return (
+    <Card as="section">
+      <CardHeader id="flow-test-title" title="WhatsApp Flow test numbers" meta="Admin and Developer only. Test the intake form again from an existing conversation." />
+      <form onSubmit={onSubmit} aria-labelledby="flow-test-title" className="flex flex-col gap-4">
+        <Field label="Phone numbers" htmlFor="test_numbers" error={errors.test_numbers}
+          hint="One number per line, with country code or 08 prefix. Up to 20 numbers. Saving arms every number again; the next incoming text sends the form once. Remove a number and save to stop testing it.">
+          <textarea id="test_numbers" name="test_numbers" defaultValue={numbers.join("\n")}
+            className={textareaClass} placeholder="08117337379" {...fieldAria("test_numbers", errors.test_numbers)} />
+        </Field>
+        <SaveRow state={state} pending={pending} label="Save test numbers" />
       </form>
     </Card>
   )

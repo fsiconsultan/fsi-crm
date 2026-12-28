@@ -6,6 +6,7 @@ export type SendFailureKind =
   | "not_configured" // no access token or phone number id yet
   | "outside_window" // more than 24h since the customer's last message; a template is required
   | "auth" // token expired or lacks permission
+  | "paid_account_access" // Meta denied access to this WABA's paid messaging account
   | "rate_limited"
   | "recipient_unreachable" // not on WhatsApp, blocked us, or not an allowed test number
   | "template" // template missing, paused or wrong parameters
@@ -51,6 +52,7 @@ export const FAILURE_TEXT: Record<SendFailureKind, string> = {
   outside_window:
     "The customer last wrote more than 24 hours ago. WhatsApp only accepts an approved template message now.",
   auth: "WhatsApp rejected our access token. The token may have expired.",
+  paid_account_access: "Meta denied access to the WhatsApp paid messaging account. Check the payment account and the system user's WhatsApp asset access.",
   rate_limited: "WhatsApp is limiting how fast we can send. Try again in a few minutes.",
   recipient_unreachable: "WhatsApp could not deliver to this number.",
   template: "WhatsApp rejected the template (missing, paused or wrong parameters).",
@@ -97,8 +99,10 @@ export function createCloudApi(config: CloudApiConfig): CloudApi {
     const waMessageId = json?.messages?.[0]?.id
     if (response.ok && waMessageId) return { ok: true, waMessageId }
 
-    const kind = classifyMetaError(json?.error?.code, response.status)
     const detail = json?.error?.error_data?.details ?? json?.error?.message
+    const kind = Number(json?.error?.code) === 10 && /Paid Message Account/i.test(detail ?? "")
+      ? "paid_account_access"
+      : classifyMetaError(json?.error?.code, response.status)
     return {
       ok: false,
       kind,

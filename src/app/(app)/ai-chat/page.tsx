@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { KnowledgeCard } from "@/components/ai-chat/knowledge-sources"
-import { AutoChatCard, WebsiteAutoChatCard, HandoverCard, PersonaCard } from "@/components/ai-chat/settings-forms"
+import { AutoChatCard, WebsiteAutoChatCard, FlowTestNumbersCard, HandoverCard, PersonaCard } from "@/components/ai-chat/settings-forms"
 import { TriggerRulesCard } from "@/components/ai-chat/trigger-rules"
 import { PageHeader } from "@/components/shell/page-header"
 import { Card } from "@/components/ui/card"
@@ -27,7 +27,7 @@ export default async function AiChatPage() {
   if (!canManageSettings(profile)) redirect("/")
 
   const supabase = await createClient()
-  const [settings, rules, sources] = await Promise.all([
+  const [settings, rules, sources, testNumbers] = await Promise.all([
     supabase.from("ai_chat_settings").select("*").eq("id", 1).maybeSingle(),
     supabase
       .from("ai_chat_trigger_rules")
@@ -38,6 +38,7 @@ export default async function AiChatPage() {
       .from("ai_knowledge_sources")
       .select("id, kind, title, body, file_path, file_name, mime_type, file_size, status, created_at")
       .order("created_at", { ascending: false }),
+    supabase.from("wa_flow_test_numbers").select("wa_id").order("wa_id"),
   ])
 
   const settingsError = settings.error?.message ?? (settings.data ? null : "the settings row is missing")
@@ -54,6 +55,11 @@ export default async function AiChatPage() {
             <>
               <AutoChatCard settings={settings.data} />
               <WebsiteAutoChatCard settings={settings.data} />
+              {testNumbers.error ? (
+                <LoadError what="The WhatsApp Flow test numbers" message={testNumbers.error.message} />
+              ) : (
+                <FlowTestNumbersCard numbers={(testNumbers.data ?? []).map((row) => row.wa_id)} />
+              )}
               <PersonaCard settings={settings.data} />
               <HandoverCard settings={settings.data} />
             </>

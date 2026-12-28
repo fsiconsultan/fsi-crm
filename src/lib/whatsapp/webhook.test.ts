@@ -107,7 +107,7 @@ describe("POST delivery", () => {
       body: "Halo, saya mau tanya soal panel surya untuk villa saya.",
     })
     expect(result.pending).toEqual([
-      { conversationId: db.conversations[0].id, messageId: db.messages[0].id, assignedTo: null, inviteFlow: true },
+      { conversationId: db.conversations[0].id, messageId: db.messages[0].id, assignedTo: null, inviteFlow: true, flowCandidate: true },
     ])
   })
 
@@ -121,7 +121,7 @@ describe("POST delivery", () => {
     expect(db.conversations).toHaveLength(1)
     // Not answered yet, so the retry queues the same message again (the AI run
     // is claimed per conversation, so it is never answered twice).
-    expect(retry.pending).toEqual([{ conversationId: first.pending[0].conversationId, messageId: first.pending[0].messageId, assignedTo: null }])
+    expect(retry.pending).toEqual([{ conversationId: first.pending[0].conversationId, messageId: first.pending[0].messageId, assignedTo: null, flowCandidate: true }])
   })
 
   it("queues nothing on a retry once the message has been answered", async () => {

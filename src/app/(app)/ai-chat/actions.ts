@@ -15,6 +15,7 @@ import {
 } from "@/lib/ai-chat/settings"
 import { canManageSettings, getProfile } from "@/lib/auth"
 import { isUuid } from "@/lib/leads/filters"
+import { parseFlowTestNumbers } from "@/lib/whatsapp/flow-test-numbers"
 import { createClient } from "@/lib/supabase/server"
 import type { TablesUpdate } from "@/lib/supabase/database.types"
 
@@ -75,6 +76,34 @@ export async function saveWebsiteAutoChat(_prev: FormResult, form: FormData): Pr
   if (error || !data?.length) return fail(`Website AI setting was not saved: ${error?.message ?? "no row changed"}`)
   revalidatePath("/ai-chat")
   return { result: "saved", message: enabled ? "Website AI chat is on." : "Website AI chat is off.", fieldErrors: {} }
+}
+
+export async function saveFlowTestNumbers(_prev: FormResult, form: FormData): Promise<FormResult> {
+  const profile = await allowed()
+  if (!profile) return fail(DENIED)
+  const parsed = parseFlowTestNumbers(String(form.get("test_numbers") ?? ""))
+  if ("error" in parsed) return fail(FIX, { test_numbers: parsed.error })
+
+  const supabase = await createClient()
+  // First save the desired rows, so a failed insert cannot remove existing entries.
+  if (parsed.numbers.length) {
+    const { data, error } = await supabase.from("wa_flow_test_numbers")
+      .upsert(parsed.numbers.map((wa_id) => ({ wa_id, armed: true })), { onConflict: "wa_id" })
+      .select("wa_id")
+    if (error || data?.length !== parsed.numbers.length) {
+      return fail(`Test numbers were not saved: ${error?.message ?? "database did not accept the change"}`)
+    }
+  }
+
+  const { data: current, error: loadError } = await supabase.from("wa_flow_test_numbers").select("wa_id")
+  if (loadError) return fail(`Test numbers were saved but the list could not be checked: ${loadError.message}`)
+  const removed = (current ?? []).map((row) => row.wa_id).filter((wa_id) => !parsed.numbers.includes(wa_id))
+  if (removed.length) {
+    const { error } = await supabase.from("wa_flow_test_numbers").delete().in("wa_id", removed)
+    if (error) return fail(`Test numbers were saved but old numbers could not be removed: ${error.message}`)
+  }
+  revalidatePath("/ai-chat")
+  return { result: "saved", message: `${parsed.numbers.length} test number(s) saved and armed. Their next text message will open the WhatsApp intake form.`, fieldErrors: {} }
 }
 
 export async function savePersona(_prev: FormResult, form: FormData): Promise<FormResult> {

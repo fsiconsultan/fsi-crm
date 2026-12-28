@@ -84,6 +84,13 @@ describe("Cloud API client", () => {
     expect((await createCloudApi({ ...config, fetch: fn }).sendText("6281200000001", "Halo")).ok).toBe(false)
   })
 
+  it("identifies Meta paid messaging account access failures clearly", async () => {
+    const { fn } = fakeFetch(403, { error: { code: 10, message: "(#10) Viewer cannot access the provided Paid Message Account 123" } })
+    const result = await createCloudApi({ ...config, fetch: fn }).sendText("6281200000001", "Halo")
+    expect(result).toMatchObject({ ok: false, kind: "paid_account_access", code: "10" })
+    expect(!result.ok && result.message).toContain("payment account")
+  })
+
   it("reports a Meta call that took too long as 'not known', not as a plain failure", async () => {
     const fn = (async () => {
       throw new DOMException("The operation timed out.", "TimeoutError")

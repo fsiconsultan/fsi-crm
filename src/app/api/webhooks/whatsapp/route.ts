@@ -91,26 +91,44 @@ export async function POST(request: Request) {
         // switching Flow versions without changing the webhook logic.
         const flowId = process.env.WHATSAPP_FLOW_ID?.trim() || "2069196340424245"
         let flowSent = false
-        if (item.inviteFlow && flowId && await isAutoChatEnabled()) {
+        if (item.flowCandidate && flowId && await isAutoChatEnabled()) {
+          let claimedTestNumber: string | null = null
           try {
             const conversation = await store.getConversation(item.conversationId)
             if (conversation?.mode === "bot") {
-              const sent = await sendAndRecord({
-                store, api, conversation,
-                content: {
-                  type: "flow", flowId, flowToken: `fsi-intake:${conversation.id}`,
-                  body: "Halo! Agar kami bisa membantu dengan tepat, isi nama, email, dan kebutuhan Anda. Hi! Please share your name, email, and what you need.",
-                  cta: "Isi form / Start",
-                },
-                sender: { type: "bot" }, now: new Date(),
-              })
-              if (sent.result.ok) {
-                await store.updateConversation(conversation.id, { ai_pending_since: null })
-                flowSent = true
+              if (!item.inviteFlow) {
+                const { data, error } = await admin.from("wa_flow_test_numbers")
+                  .update({ armed: false }).eq("wa_id", conversation.wa_id).eq("armed", true)
+                  .select("wa_id").maybeSingle()
+                if (error) console.error("Could not claim WhatsApp Flow test number", error)
+                claimedTestNumber = data?.wa_id ?? null
+              }
+              if (item.inviteFlow || claimedTestNumber) {
+                const sent = await sendAndRecord({
+                  store, api, conversation,
+                  content: {
+                    type: "flow", flowId, flowToken: `fsi-intake:${conversation.id}`,
+                    body: "Halo! Agar kami bisa membantu dengan tepat, isi nama, email, dan kebutuhan Anda. Hi! Please share your name, email, and what you need.",
+                    cta: "Isi form / Start",
+                  },
+                  sender: { type: "bot" }, now: new Date(),
+                })
+                if (sent.result.ok) {
+                  await store.updateConversation(conversation.id, { ai_pending_since: null })
+                  flowSent = true
+                  if (claimedTestNumber) {
+                    await admin.from("wa_flow_test_numbers").update({ last_sent_at: new Date().toISOString() })
+                      .eq("wa_id", claimedTestNumber)
+                  }
+                }
               }
             }
           } catch (error) {
             console.error("Could not send WhatsApp intake Flow", error)
+          } finally {
+            if (claimedTestNumber && !flowSent) {
+              await admin.from("wa_flow_test_numbers").update({ armed: true }).eq("wa_id", claimedTestNumber)
+            }
           }
         }
         // The customer's answer comes first; the staff notification follows it.

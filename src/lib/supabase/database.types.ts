@@ -92,6 +92,24 @@ export type Database = {
           },
         ]
       }
+      wa_flow_test_numbers: {
+        Row: {
+          wa_id: string
+          armed: boolean
+          last_sent_at: string | null
+        }
+        Insert: {
+          wa_id: string
+          armed?: boolean
+          last_sent_at?: string | null
+        }
+        Update: {
+          wa_id?: string
+          armed?: boolean
+          last_sent_at?: string | null
+        }
+        Relationships: []
+      }
       ai_chat_trigger_rules: {
         Row: {
           auto_move: boolean

@@ -12,6 +12,7 @@ export type PendingReply = {
   // the route can notify that salesperson after acknowledging Meta.
   assignedTo?: string | null
   inviteFlow?: boolean
+  flowCandidate?: boolean
   flowAnswers?: InboundMessage["flowAnswers"]
 }
 
@@ -101,6 +102,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
     if (await store.hasOutboundAfter(existing.conversation_id, existing.created_at)) return null
     return {
       conversationId: existing.conversation_id, messageId: existing.id, assignedTo: null,
+      ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
       ...(message.flowAnswers?.flowToken === `fsi-intake:${existing.conversation_id}` ? { flowAnswers: message.flowAnswers } : {}),
     }
   }
@@ -134,6 +136,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
 
   return {
     conversationId: conversation.id, messageId: stored.id, assignedTo,
+    ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
     ...(created && message.messageType === "text" && !message.flowAnswers ? { inviteFlow: true } : {}),
     ...(message.flowAnswers?.flowToken === `fsi-intake:${conversation.id}` ? { flowAnswers: message.flowAnswers } : {}),
   }
