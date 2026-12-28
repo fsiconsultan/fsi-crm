@@ -5,7 +5,7 @@
 
 export const QUALIFICATION_FIELDS = [
   { key: "customer_kind", label: "Customer type", hint: "New or existing, as the customer says." },
-  { key: "preferred_language", label: "Preferred language", hint: "English or Indonesian, selected by the customer." },
+  { key: "preferred_language", label: "Preferred language", hint: "English, Indonesian, or French, selected by the customer." },
   { key: "property_type", label: "Property type", hint: "House, villa, hotel, restaurant, factory, office, other." },
   { key: "monthly_pln_bill_idr", label: "Monthly PLN bill", hint: "As the customer states it, for example 'Rp 3.500.000'." },
   { key: "monthly_consumption_kwh", label: "Monthly consumption", hint: "As the customer states it, for example '1,200 kWh'." },

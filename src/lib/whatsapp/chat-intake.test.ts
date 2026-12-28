@@ -28,7 +28,7 @@ describe("WhatsApp chat intake", () => {
     })
 
     expect(await step("Hello", undefined, true)).toBe("handled")
-    expect(sent[0]).toMatchObject({ type: "buttons", buttons: [{ id: "fsi_lang_id" }, { id: "fsi_lang_en" }] })
+    expect(sent[0]).toMatchObject({ type: "buttons", buttons: [{ id: "fsi_lang_id" }, { id: "fsi_lang_en" }, { id: "fsi_lang_fr" }] })
     expect(await step("English", "fsi_lang_en")).toBe("handled")
     expect(sent.at(-1)?.body).toBe("What is your full name?")
     expect(await step("Avi Test")).toBe("handled")
@@ -64,6 +64,21 @@ describe("WhatsApp chat intake", () => {
     await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString(), mode: "human" })
     expect(await handleChatIntake({ store: db.store, api, pending: { conversationId: conversation.id, messageId: "msg", body: "Hello" }, start: true, now: NOW })).toBe("continue")
     expect(sent).toHaveLength(0)
+  })
+
+  it("uses French for the chat questions and stores the chosen language", async () => {
+    const { db, api, sent } = setup()
+    const conversation = await db.store.createConversation({ waId: "628117337379", profileName: null, phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
+    const input = (body: string, choiceId?: string, start = false) => handleChatIntake({
+      store: db.store, api, pending: { conversationId: conversation.id, messageId: crypto.randomUUID(), body, choiceId }, start, now: NOW,
+    })
+    expect(await input("Bonjour", undefined, true)).toBe("handled")
+    expect(await input("Français", "fsi_lang_fr")).toBe("handled")
+    expect(sent.at(-1)?.body).toBe("Quel est votre nom complet ?")
+    expect(await input("Camille Martin")).toBe("handled")
+    expect(sent.at(-1)?.body).toContain("adresse e-mail")
+    expect((await db.store.getQualification(conversation.id))?.answers).toMatchObject({ preferred_language: "French", contact_name: "Camille Martin" })
   })
 
   it("hands a chat to staff when the customer asks for a person", async () => {

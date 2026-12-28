@@ -26,7 +26,7 @@ export function ThreadDetails({ data, events }: { data: ThreadData; events: Auto
   ]
 
   return (
-    <details open className="shrink-0 border-y border-line">
+    <details className="shrink-0 border-y border-line">
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 px-4 text-[13px] font-medium text-ink focus-visible:-outline-offset-2 md:px-6">
         Customer details
         {needsReview ? <Chip tone="warning">Needs review</Chip> : null}
