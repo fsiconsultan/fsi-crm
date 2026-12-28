@@ -1,0 +1,40 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "FSI_INTAKE",
+      "title": "French Solar Industry",
+      "terminal": true,
+      "success": true,
+      "data": {},
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextHeading", "text": "Ceritakan kebutuhan Anda / Tell us what you need" },
+          { "type": "TextBody", "text": "Isi formulir singkat ini agar tim FSI dapat membantu dan melanjutkan percakapan. Fill out this short form so we can help." },
+          {
+            "type": "Form",
+            "name": "fsi_intake",
+            "children": [
+              { "type": "TextInput", "name": "name", "label": "Nama / Name", "input-type": "text", "required": true },
+              { "type": "TextInput", "name": "email", "label": "Email", "input-type": "email", "required": true },
+              { "type": "TextArea", "name": "need", "label": "Kebutuhan / Need", "required": true, "helper-text": "Contoh: panel surya untuk rumah / e.g. home solar" },
+              {
+                "type": "Footer",
+                "label": "Kirim / Submit",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "name": "${form.name}",
+                    "email": "${form.email}",
+                    "need": "${form.need}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

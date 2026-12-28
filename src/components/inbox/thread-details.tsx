@@ -35,6 +35,7 @@ export function ThreadDetails({ data, events }: { data: ThreadData; events: Auto
         <OpenEvents events={events} />
         <div className="flex flex-wrap items-center justify-between gap-x-4">
           <p className="text-sm tabular-nums text-ink">{conversation.source === "website" ? "Website chat" : formatPhone(conversation.wa_id)}</p>
+          {conversation.customerKind ? <Chip tone="neutral">{conversation.customerKind === "new" ? "New customer" : "Existing customer"}</Chip> : null}
           <CustomerLink lead={conversation.lead} />
         </div>
         <QualificationPanel qualification={data.qualification} />

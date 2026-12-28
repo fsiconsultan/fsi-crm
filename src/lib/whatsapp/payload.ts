@@ -9,7 +9,7 @@ type RawMessage = {
   type?: string
   text?: { body?: string }
   button?: { text?: string }
-  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }
+  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string }; nfm_reply?: { response_json?: string } }
   image?: { caption?: string }
   video?: { caption?: string }
   document?: { caption?: string }
@@ -46,6 +46,7 @@ export type InboundMessage = {
   messageType: string
   body: string | null
   timestamp: string | null
+  flowAnswers?: { name: string; email: string; need: string; flowToken: string }
 }
 
 export type StatusUpdate = {
@@ -68,7 +69,23 @@ function toIso(seconds: string | undefined) {
 function readMessage(raw: RawMessage, value: RawValue): InboundMessage | null {
   if (!raw.id || !raw.from) return null
 
+  let flowAnswers: InboundMessage["flowAnswers"]
+  const response = raw.interactive?.nfm_reply?.response_json
+  if (response && response.length <= 6000) {
+    try {
+      const values = JSON.parse(response) as Record<string, unknown>
+      const name = typeof values.name === "string" ? values.name.trim() : ""
+      const email = typeof values.email === "string" ? values.email.trim().toLowerCase() : ""
+      const need = typeof values.need === "string" ? values.need.trim() : ""
+      const flowToken = typeof values.flow_token === "string" ? values.flow_token : ""
+      if (name.length >= 2 && name.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 && need && need.length <= 2000 && /^fsi-intake:[0-9a-z-]{1,80}$/.test(flowToken)) {
+        flowAnswers = { name, email, need, flowToken }
+      }
+    } catch { /* Other Flows can share this webhook; ignore their payload. */ }
+  }
+
   const words =
+    flowAnswers?.need ??
     raw.text?.body ??
     raw.button?.text ??
     raw.interactive?.button_reply?.title ??
@@ -86,6 +103,7 @@ function readMessage(raw: RawMessage, value: RawValue): InboundMessage | null {
     messageType: words !== null ? "text" : (raw.type ?? "unknown"),
     body: words ?? caption,
     timestamp: toIso(raw.timestamp),
+    flowAnswers,
   }
 }
 

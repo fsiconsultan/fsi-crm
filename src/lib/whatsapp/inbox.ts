@@ -30,12 +30,13 @@ export type ConversationSummary = Conversation & {
   // "handoff": the AI asked for a person and nobody has taken over yet.
   // "reply": a person has it, the customer wrote last, and it is the viewer's.
   attention: "handoff" | "reply" | null
+  customerKind: "new" | "existing" | null
 }
 
 const SUMMARY_COLUMNS =
   "*, lead:leads(id, customer_name), assignee:sales_users!wa_conversations_assigned_sales_id_fkey(id, name)"
 
-type Row = Omit<ConversationSummary, "unread" | "attention">
+type Row = Omit<ConversationSummary, "unread" | "attention" | "customerKind">
 
 type AttentionFields = Pick<
   Conversation,
@@ -52,11 +53,23 @@ export function attentionOf(row: AttentionFields, viewerId: string): Conversatio
   return customerWroteLast && mine ? "reply" : null
 }
 
-function summarize(row: Row, viewerId: string): ConversationSummary {
+function summarize(row: Row, viewerId: string, customerKind: ConversationSummary["customerKind"] = null): ConversationSummary {
   const unread =
     !!row.last_inbound_at && (!row.last_read_at || new Date(row.last_inbound_at) > new Date(row.last_read_at))
 
-  return { ...row, unread, attention: attentionOf(row, viewerId) }
+  return { ...row, unread, attention: attentionOf(row, viewerId), customerKind }
+}
+
+type ClassificationEvent = { conversation_id: string | null; type: string }
+
+function classifications(events: ClassificationEvent[]) {
+  const kinds = new Map<string, ConversationSummary["customerKind"]>()
+  for (const event of events) {
+    if (event.conversation_id && !kinds.has(event.conversation_id)) {
+      kinds.set(event.conversation_id, event.type === "lead_created" ? "new" : "existing")
+    }
+  }
+  return kinds
 }
 
 /**
@@ -110,10 +123,19 @@ export async function loadInbox(viewerId: string): Promise<Loaded<InboxData>> {
   if (review.error) return failed(review.error)
   if (unanswered.error) return failed(unanswered.error)
 
+  const ids = (list.data ?? []).map((row) => row.id)
+  const classified = ids.length
+    ? await db.from("automation_events").select("conversation_id, type")
+        .in("conversation_id", ids).in("type", ["lead_created", "lead_linked"])
+        .order("created_at", { ascending: false }).limit(1000)
+    : { data: [] as ClassificationEvent[], error: null }
+  if (classified.error) return failed(classified.error)
+  const kinds = classifications(classified.data ?? [])
+
   return {
     state: "ready",
     data: {
-      conversations: (list.data ?? []).map((row) => summarize(row as unknown as Row, viewerId)).sort(byAttention),
+      conversations: (list.data ?? []).map((row) => summarize(row as unknown as Row, viewerId, kinds.get(row.id) ?? null)).sort(byAttention),
       reviewCount: (review.count ?? 0) + (unanswered.data ?? []).length,
     },
   }
@@ -143,7 +165,7 @@ export async function loadThread(conversationId: string, viewerId: string): Prom
   if (conversation.error) return failed(conversation.error)
   if (!conversation.data) return { state: "ready", data: null }
 
-  const [messages, qualification, events] = await Promise.all([
+  const [messages, qualification, events, classified] = await Promise.all([
     db
       .from("wa_messages")
       .select("*")
@@ -158,12 +180,15 @@ export async function loadThread(conversationId: string, viewerId: string): Prom
       .eq("needs_review", true)
       .is("resolved_at", null)
       .order("created_at", { ascending: false }),
+    db.from("automation_events").select("conversation_id, type")
+      .eq("conversation_id", conversationId).in("type", ["lead_created", "lead_linked"])
+      .order("created_at", { ascending: false }).limit(1),
   ])
 
-  const error = messages.error ?? qualification.error ?? events.error
+  const error = messages.error ?? qualification.error ?? events.error ?? classified.error
   if (error) return failed(error)
 
-  const row = summarize(conversation.data as unknown as Row, viewerId)
+  const row = summarize(conversation.data as unknown as Row, viewerId, classifications(classified.data ?? []).get(conversationId) ?? null)
   const openEvents = events.data ?? []
 
   const candidateIds = row.lead_id

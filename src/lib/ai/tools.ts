@@ -95,9 +95,10 @@ export async function findOrCreateLead(ctx: ToolContext, args: Args) {
   })
 
   const existing = await store.getQualification(conversation.id)
-  if (existing && existing.lead_id !== link.leadId) {
-    await store.saveQualification(conversation.id, link.leadId, cleanAnswers(existing.answers))
-  }
+  await store.saveQualification(conversation.id, link.leadId, {
+    ...cleanAnswers(existing?.answers),
+    customer_kind: created ? "new" : "existing",
+  })
 
   return { status: created ? "created" : "linked", lead_id: link.leadId }
 }

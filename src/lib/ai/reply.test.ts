@@ -194,6 +194,8 @@ describe("AI reply", () => {
       electrical_connection: "7.700 VA, 1 phase",
       expected_savings: "Turun setengahnya",
       contact_name: "Budi",
+      contact_email: "budi@example.com",
+      project_need: "Panel surya untuk vila",
     }
     const { model, calls } = fakeModel([
       { toolCalls: [call("find_or_create_lead", { customer_name: "Budi" })] },
