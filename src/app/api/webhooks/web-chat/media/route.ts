@@ -21,7 +21,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 function headers(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "X-Chat-Token, Content-Type",
     "Cache-Control": "no-store",
     Vary: "Origin",
@@ -35,6 +35,31 @@ function json(origin: string, body: unknown, status = 200) {
 export async function OPTIONS(request: Request) {
   const origin = request.headers.get("origin") ?? ""
   return ORIGINS.has(origin) ? new Response(null, { status: 204, headers: headers(origin) }) : new Response(null, { status: 403 })
+}
+
+export async function GET(request: Request) {
+  const origin = request.headers.get("origin") ?? ""
+  if (!ORIGINS.has(origin)) return new Response(null, { status: 403 })
+  const token = request.headers.get("x-chat-token") ?? ""
+  if (!/^[a-f0-9]{64}$/.test(token)) return json(origin, { error: "Chat session expired." }, 401)
+  const messageId = new URL(request.url).searchParams.get("messageId") ?? ""
+  if (!/^[0-9a-f-]{36}$/.test(messageId)) return json(origin, { error: "Invalid photo." }, 400)
+  const db = createAdminClient()
+  if (!db) return json(origin, { error: "Chat is temporarily unavailable." }, 503)
+  const session = await db.from("web_chat_sessions").select("conversation_id")
+    .eq("token_hash", hash(token)).gt("expires_at", new Date().toISOString()).maybeSingle()
+  if (session.error || !session.data) return json(origin, { error: "Chat session expired." }, 401)
+  const message = await db.from("wa_messages").select("wa_message_id")
+    .eq("id", messageId).eq("conversation_id", session.data.conversation_id).eq("message_type", "image").maybeSingle()
+  const path = message.data?.wa_message_id?.replace(/^web-photo:/, "") ?? ""
+  if (message.error || !message.data?.wa_message_id?.startsWith("web-photo:")
+    || !/^\d+\/meter-chat-[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path)) return json(origin, { error: "Photo not found." }, 404)
+  const photo = await db.storage.from(DOCUMENT_BUCKET).download(path)
+  if (photo.error || !photo.data) return json(origin, { error: "Photo not found." }, 404)
+  const mimeType = path.endsWith(".png") ? "image/png" : path.endsWith(".webp") ? "image/webp" : "image/jpeg"
+  return new Response(await photo.data.arrayBuffer(), { headers: {
+    ...headers(origin), "Content-Type": mimeType, "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff",
+  } })
 }
 
 async function inspectMeterPhoto(bytes: Uint8Array, mimeType: string) {
@@ -83,8 +108,14 @@ export async function POST(request: Request) {
   if ((recent.count ?? 0) >= 5) return json(origin, { error: "Photo limit reached for this chat today." }, 429)
 
   let photo: FormDataEntryValue | null
-  try { photo = (await request.formData()).get("photo") }
+  let caption = ""
+  try {
+    const form = await request.formData()
+    photo = form.get("photo")
+    caption = String(form.get("caption") ?? "").trim()
+  }
   catch { return json(origin, { error: "Could not read the photo." }, 400) }
+  if (caption.length > 2000) return json(origin, { error: "Photo caption is too long." }, 400)
   if (!(photo instanceof File) || !photo.size || photo.size > MAX_PHOTO_BYTES) return json(origin, { error: "Choose a photo under 4 MB." }, 400)
   const bytes = new Uint8Array(await photo.arrayBuffer())
   const kind = imageKind(bytes)
@@ -100,11 +131,11 @@ export async function POST(request: Request) {
   if (document.error) { console.error("Website chat photo record failed", document.error); return json(origin, { error: "Could not attach the photo to the customer." }, 503) }
 
   const observation = await inspectMeterPhoto(bytes, kind.mimeType)
-  const body = `Customer uploaded a meter photo. Visual reading (verify before using in a proposal): ${observation}`
+  const body = `Customer uploaded a meter photo.\nCustomer caption: ${JSON.stringify(caption)}\nAutomated visual observation (verify before using in a proposal): ${observation}`
   const store = createSupabaseStore(db)
   const message = await store.insertMessage({
     conversationId, direction: "inbound", senderType: "customer", messageType: "image",
-    body, waMessageId: null, status: "received", waTimestamp: now.toISOString(),
+    body, waMessageId: `web-photo:${path}`, status: "received", waTimestamp: now.toISOString(),
   })
   if (!message) return json(origin, { error: "Photo saved, but the message could not be added to chat." }, 503)
   await store.updateConversation(conversationId, {

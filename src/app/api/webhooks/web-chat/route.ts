@@ -66,7 +66,19 @@ export async function GET(request: Request) {
   ])
   if (thread.error || conversation.error) return json(origin, { error: "Could not load chat." }, 503)
   return json(origin, {
-    messages: (thread.data ?? []).filter((m) => m.status !== "failed"),
+    messages: (thread.data ?? []).filter((m) => m.status !== "failed").map((m) => {
+      if (m.message_type !== "image") return m
+      const encoded = m.body?.split("\n")[1]?.replace(/^Customer caption: /, "")
+      let caption = ""
+      try {
+        if (encoded) {
+          const parsed: unknown = JSON.parse(encoded)
+          if (typeof parsed === "string") caption = parsed
+        }
+      }
+      catch { /* An older photo has no caption. */ }
+      return { ...m, photo_caption: caption }
+    }),
     handledBy: conversation.data?.mode === "human" ? "team" : "assistant",
   })
 }
