@@ -70,7 +70,7 @@ export async function GET(request: Request) {
     messages: messages.map((m) => {
       const createdAt = new Date(m.created_at).getTime()
       const seenByHuman = !!conversation.data?.last_read_at && new Date(conversation.data.last_read_at).getTime() >= createdAt
-      const seenByAssistant = messages.some((reply) => reply.direction === "outbound" && reply.sender_type === "assistant" && new Date(reply.created_at).getTime() > createdAt)
+      const seenByAssistant = messages.some((reply) => reply.direction === "outbound" && reply.sender_type === "bot" && new Date(reply.created_at).getTime() > createdAt)
       const chatStatus = seenByHuman || seenByAssistant ? "seen" : "sent"
       if (m.message_type !== "image") return m.direction === "inbound" ? { ...m, chat_status: chatStatus } : m
       const encoded = m.body?.split("\n")[1]?.replace(/^Customer caption: /, "")
@@ -179,6 +179,7 @@ export async function POST(request: Request) {
       await store.saveQualification(conversationId, lead.leadId, {
         customer_kind: lead.created ? "new" : "existing",
         contact_name: name, contact_email: email, project_need: text,
+        preferred_language: payload.language === "id" ? "Indonesian" : payload.language === "fr" ? "French" : "English",
       })
       await store.logEvent({
         type: lead.created ? "lead_created" : "lead_linked",
