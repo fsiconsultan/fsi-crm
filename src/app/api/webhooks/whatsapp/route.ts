@@ -91,6 +91,7 @@ export async function POST(request: Request) {
         // switching Flow versions without changing the webhook logic.
         const flowId = process.env.WHATSAPP_FLOW_ID?.trim() || "2069196340424245"
         let flowSent = false
+        let flowBlocked = false
         if (item.flowCandidate && flowId && await isAutoChatEnabled()) {
           let claimedTestNumber: string | null = null
           try {
@@ -120,6 +121,11 @@ export async function POST(request: Request) {
                     await admin.from("wa_flow_test_numbers").update({ last_sent_at: new Date().toISOString() })
                       .eq("wa_id", claimedTestNumber)
                   }
+                } else if (["auth", "paid_account_access", "not_configured"].includes(sent.result.kind)) {
+                  // Another AI call cannot solve account-level send failures.
+                  // Keep the failed Flow visible in CRM without spending on a reply Meta will reject.
+                  await store.updateConversation(conversation.id, { ai_pending_since: null })
+                  flowBlocked = true
                 }
               }
             }
@@ -132,7 +138,7 @@ export async function POST(request: Request) {
           }
         }
         // The customer's answer comes first; the staff notification follows it.
-        if (!flowSent) await answerInbound(item, deps)
+        if (!flowSent && !flowBlocked) await answerInbound(item, deps)
         if (notifier && item.assignedTo) {
           const conversation = await store.getConversation(item.conversationId).catch(() => null)
           if (conversation) await notifier.assigned(conversation, item.assignedTo, null)
