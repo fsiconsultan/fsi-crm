@@ -15,6 +15,3 @@ create policy wa_flow_test_numbers_manage on public.wa_flow_test_numbers
     using ((select private.can_manage_settings()))
     with check ((select private.can_manage_settings()));
 
--- The owner supplied this number for the first live test. It can be removed
--- from AI auto chat settings after testing.
-insert into public.wa_flow_test_numbers (wa_id) values ('628117337379');
