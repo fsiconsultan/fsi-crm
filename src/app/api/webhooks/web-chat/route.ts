@@ -85,6 +85,7 @@ export async function GET(request: Request) {
       return { ...m, photo_caption: caption, ...(m.direction === "inbound" ? { chat_status: chatStatus } : {}) }
     }),
     handledBy: conversation.data?.mode === "human" ? "team" : "assistant",
+    waitingForSales: conversation.data?.mode === "human" && !conversation.data.taken_over_by,
   })
 }
 
