@@ -1,3 +1,4 @@
+import { customerName } from "@/lib/whatsapp/customer-name"
 import { safeLog, type WaStore } from "@/lib/whatsapp/store"
 import type { Conversation, Message } from "@/lib/whatsapp/types"
 import type { ChatMessage, ChatModel } from "./model"
@@ -48,6 +49,7 @@ function toChat(message: Message): ChatMessage | null {
 // send. It does not send anything itself; reply.ts does that.
 export async function runAgent(input: {
   store: WaStore
+  customerHistory?: string
   model: ChatModel
   conversation: Conversation
   now: Date
@@ -95,7 +97,8 @@ export async function runAgent(input: {
     {
       role: "system",
       content: buildSystemPrompt({
-        profileName: ctx.conversation.profile_name,
+        customerHistory: input.customerHistory,
+        profileName: ctx.conversation.source === "whatsapp" ? customerName(cleanAnswers(qualification?.answers).contact_name) ?? null : ctx.conversation.profile_name,
         leadLinked: ctx.conversation.lead_id !== null,
         answers: cleanAnswers(qualification?.answers),
         today: now.toISOString().slice(0, 10),

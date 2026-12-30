@@ -1,3 +1,7 @@
+import { send } from "@vercel/queue"
+import { waitSeconds } from "@/lib/whatsapp/check-in"
+import { lookupCustomer, syncContact } from "@/lib/whatsapp/customer"
+import { inspectPhoto } from "@/lib/whatsapp/photo"
 import { after } from "next/server"
 import { openAiModelFromEnv } from "@/lib/ai/openai-model"
 import { answerInbound } from "@/lib/ai/reply"
@@ -88,6 +92,8 @@ export async function POST(request: Request) {
             console.error("Could not save WhatsApp Flow intake", error)
           }
         }
+        let customerHistory: string | undefined
+        let liveCustomer = false
         let intakeResult: Awaited<ReturnType<typeof handleChatIntake>> = "continue"
         if (!item.flowAnswers && await isAutoChatEnabled()) {
           let claimedTestNumber: string | null = null
@@ -101,16 +107,23 @@ export async function POST(request: Request) {
                 if (error) console.error("Could not claim WhatsApp chat intake test number", error)
                 claimedTestNumber = data?.wa_id ?? null
               }
+              const membership = claimedTestNumber ? null : await admin.from("wa_flow_test_numbers")
+                .select("wa_id").eq("wa_id", conversation.wa_id).maybeSingle()
+              if (membership?.error) throw new Error("Could not verify test number")
+              const test = !!(claimedTestNumber || membership?.data)
+              const customer = test ? undefined : await lookupCustomer(admin, store, conversation)
+              liveCustomer = !!customer && customer.kind !== "ambiguous"
+              if (customer?.kind === "existing") customerHistory = JSON.stringify(customer.history)
+              if (item.mediaId) {
+                const observation = await inspectPhoto(item.mediaId)
+                const { error } = await admin.from("wa_messages")
+                  .update({ body: [item.body, "[Photo observation: " + observation + "]"].filter(Boolean).join("\n") })
+                  .eq("conversation_id", conversation.id).eq("id", item.messageId).eq("message_type", "image")
+                if (error) throw new Error("Could not record WhatsApp photo observation")
+              }
               intakeResult = await handleChatIntake({
                 store, api, pending: item, start: !!(item.inviteFlow || claimedTestNumber), now: new Date(),
-                isTestNumber: async () => {
-                  // "armed" only forces the next message to restart. Membership lasts until removal.
-                  if (claimedTestNumber) return true
-                  const { data, error } = await admin.from("wa_flow_test_numbers")
-                    .select("wa_id").eq("wa_id", conversation.wa_id).maybeSingle()
-                  if (error) console.error("Could not check WhatsApp test number", error)
-                  return !!data
-                },
+                customer, isTestNumber: async () => test,
                 saveEmail: async (leadId, email) => {
                   const updated = await admin.from("leads").update({ email }).eq("id", leadId).is("email", null)
                   if (updated.error) console.error("Could not save WhatsApp chat intake email", updated.error)
@@ -122,6 +135,7 @@ export async function POST(request: Request) {
               }
             }
           } catch (error) {
+            intakeResult = "blocked"
             console.error("Could not process WhatsApp chat intake", error)
           } finally {
             if (claimedTestNumber && intakeResult !== "handled") {
@@ -131,7 +145,20 @@ export async function POST(request: Request) {
         }
         // The customer's answer comes first; the staff notification follows it.
         if (intakeResult === "blocked") await store.updateConversation(item.conversationId, { ai_pending_since: null })
-        if (intakeResult === "continue" || intakeResult === "complete") await answerInbound(item, deps)
+        let schedule = liveCustomer && intakeResult === "handled"
+        if (intakeResult === "continue" || intakeResult === "complete") {
+          const outcome = await answerInbound(item, { ...deps, customerHistory })
+          if (liveCustomer) await syncContact(admin, store, item.conversationId).catch(() => console.error("Contact sync failed"))
+          schedule = outcome === "sent"
+        }
+        if (schedule) {
+          const [last] = await store.listMessages(item.conversationId, 1)
+          if (last?.sender_type === "bot") {
+            await send("fsi-whatsapp-idle", { conversationId: item.conversationId, replyId: last.id },
+              { delaySeconds: waitSeconds, retentionSeconds: 7200, idempotencyKey: last.id })
+              .catch(() => console.error("Could not schedule WhatsApp check-in"))
+          }
+        }
         if (intakeResult === "handoff" && notifier) {
           const conversation = await store.getConversation(item.conversationId).catch(() => null)
           if (conversation) await notifier.handoff(conversation)

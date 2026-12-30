@@ -13,6 +13,7 @@ export type PendingReply = {
   // Set when this message opened the conversation and a rule assigned it, so
   // the route can notify that salesperson after acknowledging Meta.
   assignedTo?: string | null
+  mediaId?: string
   inviteFlow?: boolean
   sessionExpired?: boolean
   flowCandidate?: boolean
@@ -109,7 +110,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
       conversationId: existing.conversation_id, messageId: existing.id, assignedTo: null,
       ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
       ...(message.flowAnswers?.flowToken === `fsi-intake:${existing.conversation_id}` ? { flowAnswers: message.flowAnswers } : {}),
-      body: message.body, choiceId: message.choiceId,
+      mediaId: message.mediaId, body: message.body, choiceId: message.choiceId,
     }
   }
 
@@ -134,12 +135,12 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
   const expired = previous && receivedAt - Date.parse(previous) >= SESSION_IDLE_MS
   await touchConversation(store, conversation.id, message, now)
 
-  if (message.messageType !== "text") {
+  if (message.messageType !== "text" && !message.mediaId) {
     await safeLog(store, {
       type: "unsupported_message",
       conversationId: conversation.id,
       leadId: conversation.lead_id,
-      summary: `The customer sent a message of type "${message.messageType}". Only text is read automatically.`,
+      summary: `The customer sent a message of type "${message.messageType}". Only text and supported photos are read automatically.`,
       detail: { message_type: message.messageType },
     })
   }
@@ -147,10 +148,10 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
   return {
     conversationId: conversation.id, messageId: stored.id, assignedTo,
     ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
-    ...(expired && message.messageType === "text" && !message.flowAnswers ? { sessionExpired: true } : {}),
+    ...(expired && (message.messageType === "text" || message.mediaId) && !message.flowAnswers ? { sessionExpired: true } : {}),
     ...(created && message.messageType === "text" && !message.flowAnswers ? { inviteFlow: true } : {}),
     ...(message.flowAnswers?.flowToken === `fsi-intake:${conversation.id}` ? { flowAnswers: message.flowAnswers } : {}),
-    body: message.body, choiceId: message.choiceId,
+    mediaId: message.mediaId, body: message.body, choiceId: message.choiceId,
   }
 }
 

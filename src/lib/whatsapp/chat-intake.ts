@@ -1,3 +1,6 @@
+import { customerName, introduction } from "./customer-name"
+import { declined, farewell, isCheckIn, sessionCopy } from "./check-in"
+import type { Customer } from "./customer"
 import { cleanAnswers, type QualificationAnswers } from "@/lib/ai/qualification"
 import { findOrCreateLead } from "@/lib/ai/tools"
 import type { PendingReply } from "./ingest"
@@ -131,6 +134,7 @@ export async function handleChatIntake(input: {
   pending: PendingReply
   start: boolean
   now: Date
+  customer?: Customer
   isTestNumber?: () => Promise<boolean>
   saveEmail?: (leadId: number, email: string) => Promise<void>
 }): Promise<IntakeResult> {
@@ -142,21 +146,63 @@ export async function handleChatIntake(input: {
   const answers = cleanAnswers(raw)
   const step = currentStep(raw)
   const greeting = /^(hi|hai|halo|hallo|hello|hey|bonjour|salut|hola|你好|您好)[!！.,，。\s👋]*$/iu.test((pending.body ?? "").trim())
-  const testNumber = (input.start || pending.sessionExpired || greeting) && await input.isTestNumber?.()
-  const restart = input.start || pending.sessionExpired || (greeting && (testNumber || (step && step !== "done")))
-  if (!restart && (!step || step === "done")) return "continue"
+  const testNumber = await input.isTestNumber?.()
+  const text = pending.body?.trim() ?? ""
+  const customer = input.customer
+  const afterCheck = raw._checked_in && !pending.sessionExpired && !raw._closed &&
+    isCheckIn((await store.listMessages(conversation.id, 2)).reverse().find(m => m.direction === "outbound")?.body ?? null)
+  if (!pending.mediaId && (((!step || step === "done") && farewell(text)) || (afterCheck && declined(text)))) {
+    const body = sessionCopy(answers.preferred_language, text)[1]
+    const sent = await sendAndRecord({ store, api, conversation, content: { type: "text", body }, sender: { type: "bot" }, now })
+    await store.saveQualification(conversation.id, conversation.lead_id, { ...raw, _closed: true, _intake_step: "done" })
+    await store.updateConversation(conversation.id, { ai_pending_since: null })
+    return sent.result.ok ? "handled" : "blocked"
+  }
+  const restart = raw._closed === true || input.start || pending.sessionExpired || (greeting && (testNumber || (step && step !== "done")))
+  if (!customer && !pending.mediaId && !restart && (!step || step === "done")) return "continue"
 
-  if (/^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
+  if (customer?.kind === "ambiguous" || /^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
     await store.updateConversation(conversation.id, { mode: "human", ai_pending_since: null })
     await safeLog(store, {
       type: "handoff_requested", conversationId: conversation.id, leadId: conversation.lead_id,
       severity: "warning", needsReview: true,
-      summary: "The customer asked for an FSI person during WhatsApp intake.",
+      summary: customer?.kind === "ambiguous" ? "Please verify the phone match before using CRM history." : "The customer asked for an FSI person during WhatsApp intake.",
     })
     await sendAndRecord({ store, api, conversation,
       content: { type: "text", body: languageOf(answers) === "zh" ? "FSI 团队会在这里回复您。" : languageOf(answers) === "es" ? "Un miembro del equipo de FSI te responderá aquí." : languageOf(answers) === "fr" ? "Un membre de l'équipe FSI vous répondra ici." : languageOf(answers) === "en" ? "An FSI team member will reply here." : "Tim FSI akan membalas Anda di sini." },
       sender: { type: "bot" }, now })
     return "handoff"
+  }
+
+  // Live chats use the agent for discovery and support. The scripted questionnaire is for registered testers.
+  if ((customer && !testNumber) || pending.mediaId) {
+    const fresh = restart || !step
+    const known = customer?.kind === "existing" ? customer.answers : {}
+    const same = !saved?.lead_id || saved.lead_id === conversation.lead_id
+    const previous = same ? answers : {}
+    const retained = cleanAnswers({ contact_name: previous.contact_name, contact_email: previous.contact_email,
+      email_skipped: previous.email_skipped, location: previous.location, property_type: previous.property_type,
+      electrical_connection: previous.electrical_connection, owned_product: previous.owned_product })
+    const choice = !pending.mediaId && step === "language" && !restart ? parseAnswer("language", text, pending.choiceId) : null
+    const showMenu = !pending.mediaId && greeting && (fresh || step === "language")
+    const kind = !fresh && previous.customer_kind === "new" && customer?.kind === "existing" && raw._new_session
+      ? "new" : customer?.kind
+    const knownName = customerName(known.contact_name)
+    const priorName = customerName(previous.contact_name)
+    const name = (fresh ? knownName ?? priorName : priorName ?? knownName) ?? customerName(conversation.profile_name)
+    const nextAnswers = {
+      ...(fresh || !same ? { _session_start: pending.messageId } : raw),
+      ...(fresh ? { ...retained, ...known } : { ...known, ...previous }), ...choice,
+      contact_name: name, customer_kind: kind, _new_session: kind === "new",
+      _intake_step: showMenu ? "language" : "done",
+    }
+    await store.saveQualification(conversation.id, conversation.lead_id, nextAnswers)
+    if (!showMenu && !choice) return "continue"
+    const content: OutboundContent = showMenu ? question("language", "id")
+      : { type: "text", body: introduction(choice?.preferred_language, name) }
+    const sent = await sendAndRecord({ store, api, conversation, content, sender: { type: "bot" }, now })
+    await store.updateConversation(conversation.id, { ai_pending_since: null })
+    return sent.result.ok ? "handled" : "blocked"
   }
 
   if (restart) {

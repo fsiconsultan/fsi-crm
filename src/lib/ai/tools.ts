@@ -1,3 +1,4 @@
+import { customerName } from "@/lib/whatsapp/customer-name"
 import type { Notifier } from "@/lib/push/notify"
 import { decideAssignment } from "@/lib/whatsapp/assignment"
 import { safeLog, type WaStore } from "@/lib/whatsapp/store"
@@ -39,7 +40,9 @@ export async function findOrCreateLead(ctx: ToolContext, args: Args) {
 
   const statusStartedAt = ctx.now.toISOString()
   const link = await store.findOrCreateLead(conversation.id, {
-    customerName: text(args.customer_name) ?? conversation.profile_name,
+    customerName: conversation.source === "whatsapp"
+      ? customerName(text(args.customer_name)) ?? customerName(conversation.profile_name) ?? null
+      : text(args.customer_name) ?? conversation.profile_name,
     status: STATUS_FOR_NEW_WHATSAPP_LEAD,
     statusStartedAt,
     notes: "Created from a WhatsApp conversation.",
@@ -107,13 +110,19 @@ export async function findOrCreateLead(ctx: ToolContext, args: Args) {
 export async function saveQualificationAnswers(ctx: ToolContext, args: Args) {
   const { store, conversation } = ctx
   const incoming = cleanAnswers(args)
+  if (conversation.source === "whatsapp") {
+    delete incoming.customer_kind
+    if (!conversation.lead_id && (incoming.project_need || incoming.reported_problem || incoming.requested_product)) {
+      await findOrCreateLead(ctx, { customer_name: incoming.contact_name })
+    }
+  }
   if (Object.keys(incoming).length === 0) {
     return { status: "error", message: "No recognised answers were passed." }
   }
 
   const existing = await store.getQualification(conversation.id)
   const merged: QualificationAnswers = { ...cleanAnswers(existing?.answers), ...incoming }
-  await store.saveQualification(conversation.id, conversation.lead_id, {
+  await store.saveQualification(conversation.id, ctx.conversation.lead_id, {
     ...((existing?.answers && typeof existing.answers === "object" && !Array.isArray(existing.answers)) ? existing.answers : {}),
     ...merged,
   })

@@ -10,7 +10,7 @@ type RawMessage = {
   text?: { body?: string }
   button?: { text?: string }
   interactive?: { button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string }; nfm_reply?: { response_json?: string } }
-  image?: { caption?: string }
+  image?: { id?: string; caption?: string }
   video?: { caption?: string }
   document?: { caption?: string }
 }
@@ -43,6 +43,7 @@ export type InboundMessage = {
   phoneNumberId: string | null
   // "text" for anything that carries words (text, button and list replies);
   // otherwise Meta's own type name (image, audio, location, ...).
+  mediaId?: string
   messageType: string
   body: string | null
   timestamp: string | null
@@ -103,6 +104,7 @@ function readMessage(raw: RawMessage, value: RawValue): InboundMessage | null {
     phoneNumberId: value.metadata?.phone_number_id ?? null,
     messageType: words !== null ? "text" : (raw.type ?? "unknown"),
     body: words ?? caption,
+    mediaId: raw.type === "image" && /^\d+$/.test(raw.image?.id ?? "") ? raw.image?.id : undefined,
     timestamp: toIso(raw.timestamp),
     flowAnswers,
     choiceId: raw.interactive?.button_reply?.id ?? raw.interactive?.list_reply?.id ?? null,

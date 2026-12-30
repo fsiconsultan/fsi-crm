@@ -14,6 +14,7 @@ export type ReplyDeps = {
   store: WaStore
   api: CloudApi | null
   // null until OPENAI_API_KEY and OPENAI_MODEL are set.
+  customerHistory?: string
   model: ChatModel | null
   // The global switch is read at run start and again just before sending.
   // Missing or unreadable settings must never authorize a paid AI reply.
@@ -122,6 +123,7 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
       const { reply, handoffRequested, stopped } = await runAgent({
         store,
         model,
+        customerHistory: deps.customerHistory,
         conversation: current,
         now: deps.now(),
         notices,

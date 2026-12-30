@@ -17,6 +17,9 @@ export const QUALIFICATION_FIELDS = [
   { key: "contact_name", label: "Contact name", hint: "The name the customer gives." },
   { key: "email_skipped", label: "Email skipped", hint: "Set to yes when the customer declines email." },
   { key: "contact_email", label: "Email", hint: "Optional. Only record a valid email volunteered by the customer." },
+  { key: "reported_problem", label: "Customer problem", hint: "Symptoms, error code or problem in the customer's own words." },
+  { key: "requested_product", label: "Product or service needed", hint: "Only products or services the customer asks about." },
+  { key: "owned_product", label: "Reported existing product", hint: "Equipment the customer says they already have. A quote is not proof of ownership." },
   { key: "project_need", label: "Solar project need", hint: "What help the customer wants from FSI, in their own words." },
 ] as const
 
