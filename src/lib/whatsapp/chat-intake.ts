@@ -6,42 +6,53 @@ import { sendAndRecord, type OutboundContent } from "./outbound"
 import { safeLog, type WaStore } from "./store"
 
 type Step = "language" | "name" | "email" | "kind" | "need" | "location" | "property" | "bill" | "savings" | "connection" | "battery" | "timeline" | "done"
-type Language = "id" | "en" | "fr"
+type Language = "id" | "en" | "fr" | "es" | "zh"
 type Choice = { id: string; title: string }
-type Prompt = { id: string; en: string; fr: string; buttons?: Record<Language, Choice[]> }
+type Prompt = Record<Language, string> & { buttons?: Record<Language, Choice[]> }
 
 // The first contact is a short, predictable chat rather than a Meta Flow form.
 // Internal progress lives beside qualification answers so it is tied to the
 // conversation and survives webhook retries and server restarts.
+const menu = "Pilih bahasa / Choose a language 👋\n1. Français\n2. Bahasa Indonesia\n3. English\n4. Español\n5. 中文（简体）"
+const skipped = {
+  id: "Tidak apa-apa, kita lanjut di WhatsApp saja ya.",
+  en: "No problem, we can continue here on WhatsApp.",
+  fr: "Pas de souci, on continue ici sur WhatsApp.",
+  es: "Claro, podemos seguir por WhatsApp.",
+  zh: "没关系，我们可以继续在 WhatsApp 上聊。",
+}
+
 const prompts: Record<Exclude<Step, "done">, Prompt> = {
-  language: { id: "Pilih bahasa / Choose a language / Choisissez une langue", en: "Pilih bahasa / Choose a language / Choisissez une langue", fr: "Pilih bahasa / Choose a language / Choisissez une langue", buttons: {
-    id: [{ id: "fsi_lang_id", title: "Indonesia" }, { id: "fsi_lang_en", title: "English" }, { id: "fsi_lang_fr", title: "Français" }],
-    en: [{ id: "fsi_lang_id", title: "Indonesia" }, { id: "fsi_lang_en", title: "English" }, { id: "fsi_lang_fr", title: "Français" }],
-    fr: [{ id: "fsi_lang_id", title: "Indonesia" }, { id: "fsi_lang_en", title: "English" }, { id: "fsi_lang_fr", title: "Français" }],
-  } },
-  name: { id: "Siapa nama lengkap Anda?", en: "What is your full name?", fr: "Quel est votre nom complet ?" },
-  email: { id: "Apa alamat email Anda untuk tindak lanjut proposal?", en: "What is your email address for the proposal follow-up?", fr: "Quelle est votre adresse e-mail pour le suivi de votre devis ?" },
-  kind: { id: "Apakah Anda pelanggan baru atau sudah pernah menjadi pelanggan FSI?", en: "Are you a new or existing FSI customer?", fr: "Êtes-vous un nouveau client ou déjà client de FSI ?", buttons: {
+  language: { id: menu, en: menu, fr: menu, es: menu, zh: menu },
+  name: { es: "¿Cómo te llamas?", zh: "请问怎么称呼您？", id: "Siapa nama lengkap Anda?", en: "What is your full name?", fr: "Quel est votre nom complet ?" },
+  email: { es: "Si quieres recibir la propuesta por correo, escribe tu dirección o pulsa Omitir.", zh: "如需通过邮件接收方案，请输入邮箱地址，也可以点“跳过”。", id: "Kalau ingin menerima proposal lewat email, boleh tulis alamatnya di sini. Kalau tidak, pilih Lewati.", en: "Want the proposal by email? Share your email address or tap Skip.", fr: "Pour recevoir le devis par e-mail, indiquez votre adresse e-mail ou appuyez sur Passer." },
+  kind: { es: "¿Ya eres cliente de FSI o es tu primera consulta?", zh: "您是第一次咨询，还是已经是 FSI 的客户？", id: "Apakah Anda pelanggan baru atau sudah pernah menjadi pelanggan FSI?", en: "Are you a new or existing FSI customer?", fr: "Êtes-vous un nouveau client ou déjà client de FSI ?", buttons: {
+    es: [{ id: "fsi_kind_new", title: "Nuevo cliente" }, { id: "fsi_kind_existing", title: "Ya soy cliente" }],
+    zh: [{ id: "fsi_kind_new", title: "新客户" }, { id: "fsi_kind_existing", title: "老客户" }],
     id: [{ id: "fsi_kind_new", title: "Pelanggan baru" }, { id: "fsi_kind_existing", title: "Sudah pelanggan" }],
     en: [{ id: "fsi_kind_new", title: "New customer" }, { id: "fsi_kind_existing", title: "Existing customer" }],
     fr: [{ id: "fsi_kind_new", title: "Nouveau client" }, { id: "fsi_kind_existing", title: "Client existant" }],
   } },
-  need: { id: "Apa kebutuhan Anda terkait tenaga surya? Ceritakan singkat proyek atau produk yang dicari.", en: "What do you need help with? Briefly describe your solar project or the product you are looking for.", fr: "Quel est votre besoin ? Décrivez brièvement votre projet solaire ou le produit recherché." },
-  location: { id: "Di kota atau area mana properti Anda berada?", en: "Which city or area is your property in?", fr: "Dans quelle ville ou région se trouve votre propriété ?" },
-  property: { id: "Jenis properti Anda apa (rumah, vila, hotel, atau bangunan komersial)?", en: "What type of property is it (house, villa, hotel, or commercial building)?", fr: "De quel type de propriété s'agit-il (maison, villa, hôtel ou bâtiment commercial) ?" },
-  bill: { id: "Berapa rata-rata tagihan PLN Anda per bulan? Jika lebih mudah, kirim pemakaian kWh bulanan.", en: "What is your average monthly PLN bill? You can share monthly kWh usage instead.", fr: "Quel est le montant moyen de votre facture PLN mensuelle ? Vous pouvez aussi indiquer votre consommation en kWh." },
-  savings: { id: "Berapa target penghematan listrik Anda?", en: "What is your electricity savings target?", fr: "Quel est votre objectif d'économies d'électricité ?", buttons: {
+  need: { es: "¿En qué podemos ayudarte con tu proyecto solar?", zh: "您想了解哪些太阳能产品或服务？", id: "Apa kebutuhan Anda terkait tenaga surya? Ceritakan singkat proyek atau produk yang dicari.", en: "What do you need help with? Briefly describe your solar project or the product you are looking for.", fr: "Quel est votre besoin ? Décrivez brièvement votre projet solaire ou le produit recherché." },
+  location: { es: "¿En qué ciudad o zona está la propiedad?", zh: "项目位于哪个城市或地区？", id: "Di kota atau area mana properti Anda berada?", en: "Which city or area is your property in?", fr: "Dans quelle ville ou région se trouve votre propriété ?" },
+  property: { es: "¿Es una casa, villa, hotel o local comercial?", zh: "是住宅、别墅、酒店还是商业楼？", id: "Jenis properti Anda apa (rumah, vila, hotel, atau bangunan komersial)?", en: "What type of property is it (house, villa, hotel, or commercial building)?", fr: "De quel type de propriété s'agit-il (maison, villa, hôtel ou bâtiment commercial) ?" },
+  bill: { es: "¿Cuánto pagas al mes a PLN? También puedes indicar el consumo en kWh.", zh: "您每月的 PLN 电费大约是多少？也可以告诉我每月用电量（度）。", id: "Berapa rata-rata tagihan PLN Anda per bulan? Jika lebih mudah, kirim pemakaian kWh bulanan.", en: "What is your average monthly PLN bill? You can share monthly kWh usage instead.", fr: "Quel est le montant moyen de votre facture PLN mensuelle ? Vous pouvez aussi indiquer votre consommation en kWh." },
+  savings: { es: "¿Cuánto te gustaría ahorrar en electricidad?", zh: "您希望节省多少电费？", id: "Berapa target penghematan listrik Anda?", en: "What is your electricity savings target?", fr: "Quel est votre objectif d'économies d'électricité ?", buttons: {
+    es: [{ id: "fsi_save_50", title: "50%" }, { id: "fsi_save_70", title: "70%" }, { id: "fsi_save_100", title: "Hasta el 100%" }],
+    zh: [{ id: "fsi_save_50", title: "50%" }, { id: "fsi_save_70", title: "70%" }, { id: "fsi_save_100", title: "最高 100%" }],
     id: [{ id: "fsi_save_50", title: "50%" }, { id: "fsi_save_70", title: "70%" }, { id: "fsi_save_100", title: "Hingga 100%" }],
     en: [{ id: "fsi_save_50", title: "50%" }, { id: "fsi_save_70", title: "70%" }, { id: "fsi_save_100", title: "Up to 100%" }],
     fr: [{ id: "fsi_save_50", title: "50%" }, { id: "fsi_save_70", title: "70%" }, { id: "fsi_save_100", title: "Jusqu'à 100%" }],
   } },
-  connection: { id: "Sambungan PLN Anda 1 fase atau 3 fase? Jika belum tahu, tulis 'belum tahu'; Anda bisa kirim foto meter untuk tim FSI.", en: "Is your PLN connection single-phase or three-phase? If unsure, type 'not sure'; you can send a meter photo for our team.", fr: "Votre raccordement PLN est-il monophasé ou triphasé ? Si vous ne savez pas, répondez « je ne sais pas ». Vous pouvez envoyer une photo du compteur à notre équipe." },
-  battery: { id: "Apakah Anda ingin baterai untuk cadangan saat PLN padam?", en: "Would you like battery backup during PLN outages?", fr: "Souhaitez-vous une batterie de secours en cas de coupure PLN ?", buttons: {
+  connection: { es: "¿La conexión de PLN es monofásica o trifásica? Si no lo sabes, puedes enviar una foto del contador.", zh: "您的 PLN 供电是单相还是三相？不确定的话，可以发一张电表照片。", id: "Sambungan PLN Anda 1 fase atau 3 fase? Jika belum tahu, tulis 'belum tahu'; Anda bisa kirim foto meter untuk tim FSI.", en: "Is your PLN connection single-phase or three-phase? If unsure, type 'not sure'; you can send a meter photo for our team.", fr: "Votre raccordement PLN est-il monophasé ou triphasé ? Si vous ne savez pas, répondez « je ne sais pas ». Vous pouvez envoyer une photo du compteur à notre équipe." },
+  battery: { es: "¿Quieres una batería de respaldo para los cortes de luz?", zh: "您需要备用电池来应对停电吗？", id: "Apakah Anda ingin baterai untuk cadangan saat PLN padam?", en: "Would you like battery backup during PLN outages?", fr: "Souhaitez-vous une batterie de secours en cas de coupure PLN ?", buttons: {
+    es: [{ id: "fsi_battery_yes", title: "Sí" }, { id: "fsi_battery_no", title: "No" }, { id: "fsi_battery_unsure", title: "No lo sé" }],
+    zh: [{ id: "fsi_battery_yes", title: "需要" }, { id: "fsi_battery_no", title: "不需要" }, { id: "fsi_battery_unsure", title: "不确定" }],
     id: [{ id: "fsi_battery_yes", title: "Ya" }, { id: "fsi_battery_no", title: "Tidak" }, { id: "fsi_battery_unsure", title: "Belum tahu" }],
     en: [{ id: "fsi_battery_yes", title: "Yes" }, { id: "fsi_battery_no", title: "No" }, { id: "fsi_battery_unsure", title: "Not sure" }],
     fr: [{ id: "fsi_battery_yes", title: "Oui" }, { id: "fsi_battery_no", title: "Non" }, { id: "fsi_battery_unsure", title: "Je ne sais pas" }],
   } },
-  timeline: { id: "Kapan Anda ingin mulai pemasangan?", en: "When would you like to install the system?", fr: "Quand souhaitez-vous faire installer le système ?" },
+  timeline: { es: "¿Cuándo te gustaría instalar el sistema?", zh: "您打算什么时候安装？", id: "Kapan Anda ingin mulai pemasangan?", en: "When would you like to install the system?", fr: "Quand souhaitez-vous faire installer le système ?" },
 }
 
 const next: Record<Exclude<Step, "done">, Step> = {
@@ -57,12 +68,18 @@ function currentStep(raw: unknown): Step | null {
 }
 
 function languageOf(answers: QualificationAnswers): Language {
+  if (answers.preferred_language === "Spanish") return "es"
+  if (answers.preferred_language === "Chinese") return "zh"
   return answers.preferred_language === "French" ? "fr" : answers.preferred_language === "English" ? "en" : "id"
 }
 
 function question(step: Exclude<Step, "done">, language: Language): OutboundContent {
   const prompt = prompts[step]
   const body = prompt[language]
+  if (step === "email") {
+    const title = { id: "Lewati", en: "Skip", fr: "Passer", es: "Omitir", zh: "跳过" }[language]
+    return { type: "buttons", body, buttons: [{ id: "fsi_skip_email", title }] }
+  }
   const buttons = prompt.buttons?.[language]
   return buttons ? { type: "buttons", body, buttons } : { type: "text", body }
 }
@@ -71,16 +88,18 @@ function parseAnswer(step: Exclude<Step, "done">, body: string, choiceId: string
   const value = body.trim()
   const lower = value.toLowerCase()
   if (step === "language") {
-    if (choiceId === "fsi_lang_id" || /^(indonesia|bahasa indonesia|id)$/i.test(value)) return { preferred_language: "Indonesian" }
-    if (choiceId === "fsi_lang_en" || /^(english|inggris|en)$/i.test(value)) return { preferred_language: "English" }
-    if (choiceId === "fsi_lang_fr" || /^(français|francais|french|prancis|fr)$/i.test(value)) return { preferred_language: "French" }
+    if (choiceId === "fsi_lang_es" || /^(4|es|español|espanol|spanish|spanyol)$/i.test(value)) return { preferred_language: "Spanish" }
+    if (choiceId === "fsi_lang_zh" || /^(5|zh|中文|中文（简体）|简体中文|chinese|mandarin)$/i.test(value)) return { preferred_language: "Chinese" }
+    if (choiceId === "fsi_lang_id" || /^(2|indonesia|bahasa indonesia|id)$/i.test(value)) return { preferred_language: "Indonesian" }
+    if (choiceId === "fsi_lang_en" || /^(3|english|inggris|en)$/i.test(value)) return { preferred_language: "English" }
+    if (choiceId === "fsi_lang_fr" || /^(1|français|francais|french|prancis|fr)$/i.test(value)) return { preferred_language: "French" }
     return null
   }
   if (step === "name") return value.length >= 2 && value.length <= 100 ? { contact_name: value } : null
-  if (step === "email") return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? { contact_email: lower } : null
+  if (step === "email") return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? { contact_email: lower } : { email_skipped: "yes" }
   if (step === "kind") {
-    if (choiceId === "fsi_kind_new" || /^(new|new customer|baru|pelanggan baru|nouveau client)$/i.test(value)) return { customer_kind: "new" }
-    if (choiceId === "fsi_kind_existing" || /^(existing|existing customer|lama|pelanggan lama|sudah pelanggan|client existant|déjà client|deja client)$/i.test(value)) return { customer_kind: "existing" }
+    if (choiceId === "fsi_kind_new" || /^(nuevo cliente|nuevo|新客户|new|new customer|baru|pelanggan baru|nouveau client)$/i.test(value)) return { customer_kind: "new" }
+    if (choiceId === "fsi_kind_existing" || /^(ya soy cliente|老客户|existing|existing customer|lama|pelanggan lama|sudah pelanggan|client existant|déjà client|deja client)$/i.test(value)) return { customer_kind: "existing" }
     return null
   }
   if (step === "savings") {
@@ -90,9 +109,9 @@ function parseAnswer(step: Exclude<Step, "done">, body: string, choiceId: string
   if (step === "battery") {
     const selected = choiceId === "fsi_battery_yes" ? "yes" : choiceId === "fsi_battery_no" ? "no" : choiceId === "fsi_battery_unsure" ? "unsure" : null
     if (selected) return { battery_backup: selected }
-    if (/^(ya|yes|iya|mau|oui)$/i.test(value)) return { battery_backup: "yes" }
-    if (/^(tidak|no|nggak|tidak perlu|non)$/i.test(value)) return { battery_backup: "no" }
-    return lower === "belum tahu" || lower === "not sure" || lower === "je ne sais pas" ? { battery_backup: "unsure" } : null
+    if (/^(sí|si|需要|是|ya|yes|iya|mau|oui)$/i.test(value)) return { battery_backup: "yes" }
+    if (/^(不需要|否|tidak|no|nggak|tidak perlu|non)$/i.test(value)) return { battery_backup: "no" }
+    return lower === "no lo sé" || lower === "不确定" || lower === "belum tahu" || lower === "not sure" || lower === "je ne sais pas" ? { battery_backup: "unsure" } : null
   }
   if (!value || value.length > 500) return null
   if (step === "need") return { project_need: value }
@@ -134,7 +153,7 @@ export async function handleChatIntake(input: {
   if (input.start) return await ask("language", "id") ? "handled" : "blocked"
   if (!step || step === "done") return "continue"
 
-  if (/^(human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
+  if (/^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
     await store.updateConversation(conversation.id, { mode: "human", ai_pending_since: null })
     await safeLog(store, {
       type: "handoff_requested", conversationId: conversation.id, leadId: conversation.lead_id,
@@ -142,17 +161,24 @@ export async function handleChatIntake(input: {
       summary: "The customer asked for an FSI person during WhatsApp intake.",
     })
     await sendAndRecord({ store, api, conversation,
-      content: { type: "text", body: languageOf(answers) === "fr" ? "Un membre de l'équipe FSI vous répondra ici." : languageOf(answers) === "en" ? "An FSI team member will reply here." : "Tim FSI akan membalas Anda di sini." },
+      content: { type: "text", body: languageOf(answers) === "zh" ? "FSI 团队会在这里回复您。" : languageOf(answers) === "es" ? "Un miembro del equipo de FSI te responderá aquí." : languageOf(answers) === "fr" ? "Un membre de l'équipe FSI vous répondra ici." : languageOf(answers) === "en" ? "An FSI team member will reply here." : "Tim FSI akan membalas Anda di sini." },
       sender: { type: "bot" }, now })
     return "handoff"
   }
 
   const answer = parseAnswer(step, pending.body ?? "", pending.choiceId)
-  if (!answer) return await ask(step, languageOf(answers)) ? "handled" : "blocked"
+  if (!answer) {
+    // Let the assistant respond to off-script messages instead of looping the same prompt.
+    await store.saveQualification(conversation.id, conversation.lead_id, { ...raw, _intake_step: "done" })
+    return "continue"
+  }
   const updated = { ...answers, ...answer }
-  const nextStep = next[step]
+  const nextStep = step === "name" && (updated.email_skipped || updated.contact_email) ? "kind" : next[step]
   if (nextStep !== "done") {
-    const sent = await sendAndRecord({ store, api, conversation, content: question(nextStep, languageOf(updated)), sender: { type: "bot" }, now })
+    const language = languageOf(updated)
+    const content = question(nextStep, language)
+    if (answer.email_skipped && content.type === "buttons") content.body = skipped[language] + "\n\n" + content.body
+    const sent = await sendAndRecord({ store, api, conversation, content, sender: { type: "bot" }, now })
     if (!sent.result.ok) return "blocked"
     await store.saveQualification(conversation.id, conversation.lead_id, { ...raw, ...updated, _intake_step: nextStep })
     if (answer.contact_name) await store.updateConversation(conversation.id, { profile_name: answer.contact_name })

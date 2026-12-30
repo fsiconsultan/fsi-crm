@@ -17,7 +17,7 @@ function setup() {
 }
 
 describe("WhatsApp chat intake", () => {
-  it("starts with language buttons and saves each answer through to a CRM lead", async () => {
+  it("starts with a language menu and saves each answer through to a CRM lead", async () => {
     const { db, api, sent } = setup()
     const conversation = await db.store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: null, assignedSalesId: null })
     await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
@@ -28,11 +28,10 @@ describe("WhatsApp chat intake", () => {
     })
 
     expect(await step("Hello", undefined, true)).toBe("handled")
-    expect(sent[0]).toMatchObject({ type: "buttons", buttons: [{ id: "fsi_lang_id" }, { id: "fsi_lang_en" }, { id: "fsi_lang_fr" }] })
+    expect(sent[0].body.split("\n").slice(1)).toEqual(["1. Français", "2. Bahasa Indonesia", "3. English", "4. Español", "5. 中文（简体）"])
     expect(await step("English", "fsi_lang_en")).toBe("handled")
     expect(sent.at(-1)?.body).toBe("What is your full name?")
     expect(await step("Avi Test")).toBe("handled")
-    expect(await step("bad email")).toBe("handled")
     expect(sent.at(-1)?.body).toContain("email address")
     expect(await step("AVI@example.com")).toBe("handled")
     expect(await step("New customer", "fsi_kind_new")).toBe("handled")
@@ -64,6 +63,34 @@ describe("WhatsApp chat intake", () => {
     await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString(), mode: "human" })
     expect(await handleChatIntake({ store: db.store, api, pending: { conversationId: conversation.id, messageId: "msg", body: "Hello" }, start: true, now: NOW })).toBe("continue")
     expect(sent).toHaveLength(0)
+  })
+
+  it.each([
+    ["1", "French", "Non merci", "Pas de souci"],
+    ["2", "Indonesian", "ga mau kasih email", "Tidak apa-apa"],
+    ["3", "English", "WhatsApp only", "No problem"],
+    ["Español", "Spanish", "Omitir", "Claro"],
+    ["5", "Chinese", "跳过", "没关系"],
+  ])("continues without email in %s", async (selection, language, refusal, acknowledgement) => {
+    const { db, api, sent } = setup()
+    const conversation = await db.store.createConversation({ waId: "628117337379", profileName: null, phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await db.store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
+    const input = (body: string, choiceId?: string, start = false) => handleChatIntake({
+      store: db.store, api, pending: { conversationId: conversation.id, messageId: crypto.randomUUID(), body, choiceId }, start, now: NOW,
+    })
+    await input("Hi", undefined, true)
+    await input(selection)
+    await input("Avi")
+    expect(sent.at(-1)?.buttons?.[0].id).toBe("fsi_skip_email")
+    await input(refusal, selection === "5" ? "fsi_skip_email" : undefined)
+    expect(sent.at(-1)?.body).toContain(acknowledgement)
+    expect(sent.at(-1)?.buttons?.[0].id).toBe("fsi_kind_new")
+    const answers = (await db.store.getQualification(conversation.id))?.answers
+    expect(answers).toMatchObject({ preferred_language: language, email_skipped: "yes", _intake_step: "kind" })
+    expect(answers).not.toHaveProperty("contact_email")
+    const count = sent.length
+    expect(await input("How much does installation cost?")).toBe("continue")
+    expect(sent).toHaveLength(count)
   })
 
   it("uses French for the chat questions and stores the chosen language", async () => {

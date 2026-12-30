@@ -5,7 +5,7 @@
 
 export const QUALIFICATION_FIELDS = [
   { key: "customer_kind", label: "Customer type", hint: "New or existing, as the customer says." },
-  { key: "preferred_language", label: "Preferred language", hint: "English, Indonesian, or French, selected by the customer." },
+  { key: "preferred_language", label: "Preferred language", hint: "French, Indonesian, English, Spanish, or Chinese, selected by the customer." },
   { key: "property_type", label: "Property type", hint: "House, villa, hotel, restaurant, factory, office, other." },
   { key: "monthly_pln_bill_idr", label: "Monthly PLN bill", hint: "As the customer states it, for example 'Rp 3.500.000'." },
   { key: "monthly_consumption_kwh", label: "Monthly consumption", hint: "As the customer states it, for example '1,200 kWh'." },
@@ -15,7 +15,8 @@ export const QUALIFICATION_FIELDS = [
   { key: "battery_backup", label: "Battery backup", hint: "Whether the customer wants backup power during PLN outages, or is undecided." },
   { key: "installation_timeline", label: "Installation timeline", hint: "When the customer hopes to install, including if there is no fixed date." },
   { key: "contact_name", label: "Contact name", hint: "The name the customer gives." },
-  { key: "contact_email", label: "Email", hint: "Ask for the customer's email address so FSI can follow up." },
+  { key: "email_skipped", label: "Email skipped", hint: "Set to yes when the customer declines email." },
+  { key: "contact_email", label: "Email", hint: "Optional. Only record a valid email volunteered by the customer." },
   { key: "project_need", label: "Solar project need", hint: "What help the customer wants from FSI, in their own words." },
 ] as const
 
@@ -50,7 +51,6 @@ export function missingAnswers(answers: QualificationAnswers): string[] {
   if (!answers.battery_backup) missing.push("battery_backup")
   if (!answers.installation_timeline) missing.push("installation_timeline")
   if (!answers.contact_name) missing.push("contact_name")
-  if (!answers.contact_email) missing.push("contact_email")
   if (!answers.project_need) missing.push("project_need")
   return missing
 }
