@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { buildSystemPrompt } from "./prompt"
 import type { RuntimeAiConfig } from "./runtime-config"
-import { extractWebsitePassages, loadWebsiteKnowledge, selectWebsitePassages } from "./website-knowledge"
+import { extractCatalogue, extractWebsitePassages, loadWebsiteKnowledge, selectWebsitePassages } from "./website-knowledge"
 
 vi.mock("server-only", () => ({}))
 
@@ -18,8 +18,29 @@ describe("website knowledge", () => {
     ])
   })
 
+  it("keeps short model names and labelled specs on the correct product", () => {
+    const html = '<section id="powerwall"><h3>ABC-10</h3><dl><dt>Voltage</dt><dd>48 V</dd></dl>' +
+      '<h3>ABC-20</h3><p>Outdoor</p><dl><dt>Voltage</dt><dd>51.2 V</dd></dl>' +
+      '<script><h3>Fake</h3></script></section><section id="chat"><h3>Noise</h3></section>'
+    expect(extractCatalogue(html)).toEqual([
+      "powerwall | ABC-10 | Voltage: 48 V", "powerwall | ABC-20 | Outdoor | Voltage: 51.2 V",
+    ])
+  })
+
+  it("keeps verified model data for follow-ups and fails closed without the catalogue", async () => {
+    const html = '<section id="hybrid-inverter"><h3>FSI-6K-SPL</h3><dl><dt>Berat</dt><dd>17 kg</dd></dl></section>'
+    const website = await loadWebsiteKnowledge(async () => new Response(html, { headers: { "content-type": "text/html" } }))
+    const context = { profileName: null, leadLinked: false, answers: {}, today: "2026-12-30", question: "Beratnya?" }
+    const runtime = { website, settings: null, triggers: [], notes: [] } as unknown as RuntimeAiConfig
+    const prompt = buildSystemPrompt({ ...context, runtime })
+    expect(prompt).toContain("FSI-6K-SPL | Berat: 17 kg")
+    expect(prompt).toContain("ONLY the official FSI catalogue")
+    expect(prompt).not.toContain("specific product model or brand, or an appointment")
+    expect(buildSystemPrompt(context)).toContain("No verified product records")
+  })
+
   it("fetches only allowlisted FSI pages", async () => {
-    const fetcher = vi.fn(async (_url: string) => new Response("<p>Solar consultation in Bali and Lombok.</p>", {
+    const fetcher = vi.fn(async (url: string) => new Response("<p>Solar consultation in Bali and Lombok.</p><!--" + url + "-->", {
       status: 200, headers: { "content-type": "text/html" },
     }))
     const pages = await loadWebsiteKnowledge(fetcher as unknown as typeof fetch)
