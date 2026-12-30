@@ -5,6 +5,8 @@ import type { InboundMessage, StatusUpdate, WebhookEvent } from "./payload"
 import { safeLog, type WaStore } from "./store"
 import type { Conversation, MessageStatus } from "./types"
 
+const SESSION_IDLE_MS = 2 * 60 * 60 * 1000
+
 export type PendingReply = {
   conversationId: string
   messageId: string
@@ -12,6 +14,7 @@ export type PendingReply = {
   // the route can notify that salesperson after acknowledging Meta.
   assignedTo?: string | null
   inviteFlow?: boolean
+  sessionExpired?: boolean
   flowCandidate?: boolean
   flowAnswers?: InboundMessage["flowAnswers"]
   body?: string | null
@@ -125,6 +128,10 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
   // Another delivery stored it a moment ago; that one queues the reply.
   if (!stored) return null
 
+  // Compare before advancing last_inbound_at. Receipts and staff replies do not extend a customer session.
+  const previous = conversation.last_inbound_at
+  const receivedAt = message.timestamp ? Date.parse(message.timestamp) : now.getTime()
+  const expired = previous && receivedAt - Date.parse(previous) >= SESSION_IDLE_MS
   await touchConversation(store, conversation.id, message, now)
 
   if (message.messageType !== "text") {
@@ -140,6 +147,7 @@ async function storeInbound(store: WaStore, message: InboundMessage, now: Date):
   return {
     conversationId: conversation.id, messageId: stored.id, assignedTo,
     ...(message.messageType === "text" && !message.flowAnswers ? { flowCandidate: true } : {}),
+    ...(expired && message.messageType === "text" && !message.flowAnswers ? { sessionExpired: true } : {}),
     ...(created && message.messageType === "text" && !message.flowAnswers ? { inviteFlow: true } : {}),
     ...(message.flowAnswers?.flowToken === `fsi-intake:${conversation.id}` ? { flowAnswers: message.flowAnswers } : {}),
     body: message.body, choiceId: message.choiceId,

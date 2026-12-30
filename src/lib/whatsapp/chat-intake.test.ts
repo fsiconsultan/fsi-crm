@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { ingestEvents } from "./ingest"
 import { handleChatIntake } from "./chat-intake"
 import type { CloudApi } from "./cloud-api"
 import { createMemoryStore } from "./testing/memory-store"
@@ -17,6 +18,38 @@ function setup() {
 }
 
 describe("WhatsApp chat intake", () => {
+  it.each([
+    [7199, "Bali", "property"],
+    [7200, "Bali", "language"],
+    [26 * 3600, "halo", "language"],
+    [30, "Hi!", "language"],
+  ] as const)("handles a reply after %i seconds: %s", async (seconds, body, expected) => {
+    const { db, api, sent } = setup()
+    const { store } = db
+    const conversation = await store.createConversation({ waId: "628117337379", profileName: null, phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await store.updateConversation(conversation.id, { last_inbound_at: new Date(NOW.getTime() - seconds * 1000).toISOString() })
+    await store.saveQualification(conversation.id, null, {
+      _intake_step: "location", preferred_language: "English", project_need: "Hi",
+      contact_name: "Avi", email_skipped: "yes", customer_kind: "existing",
+    })
+    const [pending] = await ingestEvents(store, [{
+      kind: "message", waMessageId: "wamid.return", from: conversation.wa_id, profileName: null,
+      phoneNumberId: "phone", messageType: "text", timestamp: NOW.toISOString(), body,
+    }], NOW)
+    expect(await handleChatIntake({ store, api, pending, start: false, now: NOW })).toBe("handled")
+    const saved = (await store.getQualification(conversation.id))?.answers
+    expect(saved).toMatchObject({ _intake_step: expected, email_skipped: "yes" })
+    if (expected === "language") {
+      expect(sent[0].body).toContain("Español")
+      expect(saved).not.toHaveProperty("location")
+      expect(saved).not.toHaveProperty("project_need")
+      await handleChatIntake({ store, api, pending: { ...pending, sessionExpired: false, body: "2" }, start: false, now: NOW })
+      expect(sent[1].body).toContain("Apa kebutuhan")
+    } else {
+      expect(saved).toMatchObject({ location: "Bali" })
+    }
+  })
+
   it("starts with a language menu and saves each answer through to a CRM lead", async () => {
     const { db, api, sent } = setup()
     const conversation = await db.store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: null, assignedSalesId: null })

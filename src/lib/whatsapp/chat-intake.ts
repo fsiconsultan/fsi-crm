@@ -140,18 +140,9 @@ export async function handleChatIntake(input: {
   const raw = saved?.answers && typeof saved.answers === "object" && !Array.isArray(saved.answers) ? saved.answers : {}
   const answers = cleanAnswers(raw)
   const step = currentStep(raw)
-  if (!input.start && (!step || step === "done")) return "continue"
-
-  const ask = async (target: Exclude<Step, "done">, language: Language) => {
-    const sent = await sendAndRecord({ store, api, conversation, content: question(target, language), sender: { type: "bot" }, now })
-    if (!sent.result.ok) return false
-    await store.saveQualification(conversation.id, conversation.lead_id, { ...raw, ...answers, _intake_step: target })
-    await store.updateConversation(conversation.id, { ai_pending_since: null })
-    return true
-  }
-
-  if (input.start) return await ask("language", "id") ? "handled" : "blocked"
-  if (!step || step === "done") return "continue"
+  const greeting = /^(hi|hai|halo|hallo|hello|hey|bonjour|salut|hola|你好|您好)[!！.,，。\s👋]*$/iu.test((pending.body ?? "").trim())
+  const restart = input.start || pending.sessionExpired || (greeting && step && step !== "done")
+  if (!restart && (!step || step === "done")) return "continue"
 
   if (/^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
     await store.updateConversation(conversation.id, { mode: "human", ai_pending_since: null })
@@ -166,6 +157,21 @@ export async function handleChatIntake(input: {
     return "handoff"
   }
 
+  if (restart) {
+    const sent = await sendAndRecord({ store, api, conversation, content: question("language", "id"), sender: { type: "bot" }, now })
+    if (!sent.result.ok) return "blocked"
+    // Retain contact preferences and one prior snapshot, without feeding the previous project to the assistant.
+    const { contact_name, contact_email, email_skipped, customer_kind } = answers
+    const contact = cleanAnswers({ contact_name, contact_email, email_skipped, customer_kind })
+    await store.saveQualification(conversation.id, conversation.lead_id, {
+      ...contact, _intake_step: "language", _session_start: pending.messageId,
+      _previous_answers: answers,
+    })
+    await store.updateConversation(conversation.id, { ai_pending_since: null })
+    return "handled"
+  }
+  if (!step || step === "done") return "continue"
+
   const answer = parseAnswer(step, pending.body ?? "", pending.choiceId)
   if (!answer) {
     // Let the assistant respond to off-script messages instead of looping the same prompt.
@@ -173,11 +179,14 @@ export async function handleChatIntake(input: {
     return "continue"
   }
   const updated = { ...answers, ...answer }
-  const nextStep = step === "name" && (updated.email_skipped || updated.contact_email) ? "kind" : next[step]
+  let nextStep = next[step]
+  if (nextStep === "name" && updated.contact_name) nextStep = "email"
+  if (nextStep === "email" && (updated.email_skipped || updated.contact_email)) nextStep = "kind"
+  if (nextStep === "kind" && updated.customer_kind) nextStep = "need"
   if (nextStep !== "done") {
     const language = languageOf(updated)
     const content = question(nextStep, language)
-    if (answer.email_skipped && content.type === "buttons") content.body = skipped[language] + "\n\n" + content.body
+    if (answer.email_skipped && (content.type === "buttons" || content.type === "text")) content.body = skipped[language] + "\n\n" + content.body
     const sent = await sendAndRecord({ store, api, conversation, content, sender: { type: "bot" }, now })
     if (!sent.result.ok) return "blocked"
     await store.saveQualification(conversation.id, conversation.lead_id, { ...raw, ...updated, _intake_step: nextStep })

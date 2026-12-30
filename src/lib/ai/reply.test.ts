@@ -50,6 +50,17 @@ function deps(db: ReturnType<typeof createMemoryStore>, model: ReplyDeps["model"
 }
 
 describe("AI reply", () => {
+  it("keeps messages from the previous WhatsApp session out of the model context", async () => {
+    const db = createMemoryStore()
+    await receive(db, "Old project", "wamid.old")
+    const pending = await receive(db, "New project", "wamid.new")
+    await db.store.saveQualification(pending.conversationId, null, { _session_start: pending.messageId })
+    const { model, calls } = fakeModel([{ content: "Hello" }])
+    await answerInbound(pending, deps(db, model))
+    expect(calls[0].messages.filter(m => m.role === "user").map(m => m.content)).toEqual(["New project"])
+    expect(db.messages.some(m => m.body === "Old project")).toBe(true)
+  })
+
   it("stores incoming messages but makes no model call when auto chat is off", async () => {
     const db = createMemoryStore()
     const pending = await receive(db)

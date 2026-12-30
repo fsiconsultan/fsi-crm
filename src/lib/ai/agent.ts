@@ -69,11 +69,16 @@ export async function runAgent(input: {
     booking: input.booking ?? null,
   }
 
-  const [history, qualification] = await Promise.all([
+  const [recent, qualification] = await Promise.all([
     store.listMessages(ctx.conversation.id, HISTORY_LIMIT),
     store.getQualification(ctx.conversation.id),
   ])
 
+  // The inbox keeps the complete transcript. Only pass the active session to the model.
+  const raw = qualification?.answers
+  const start = raw && typeof raw === "object" && !Array.isArray(raw) ? raw._session_start : null
+  const boundary = recent.findIndex(message => message.id === start)
+  const history = boundary >= 0 ? recent.slice(boundary) : recent
   const latestInbound = [...history].reverse().find((message) => message.direction === "inbound")
   const keyword = input.runtime?.settings.handover_keywords.find((entry) =>
     entry.trim() && latestInbound?.body?.toLocaleLowerCase().includes(entry.trim().toLocaleLowerCase()))
