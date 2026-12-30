@@ -45,10 +45,10 @@ export function openAiModelFromEnv(configuredModel?: string | null): ChatModel |
         {
           model,
           messages: messages.map(toOpenAi),
-          tools: tools.map((tool) => ({
+          tools: tools.length ? tools.map((tool) => ({
             type: "function" as const,
             function: { name: tool.name, description: tool.description, parameters: tool.parameters },
-          })),
+          })) : undefined,
         },
         { timeout: Math.min(MODEL_TIMEOUT_MS, timeoutMs ?? MODEL_TIMEOUT_MS) },
       )

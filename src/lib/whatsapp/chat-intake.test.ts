@@ -19,6 +19,34 @@ function setup() {
 
 describe("WhatsApp chat intake", () => {
   it.each([
+    ["language", "FSI-6K-SPL", true],
+    ["name", "FSI jual panel merek apa", false],
+    ["email", "Halo, berapa berat inverter FSI-6K-SPL?", false],
+    ["location", "What is the battery voltage?", false],
+    ["done", "Spesifikasi CBE2000 Pro", false],
+  ])("lets a tester leave %s for catalogue questions and restart with Halo", async (step, question, start) => {
+    const { db, api, sent } = setup()
+    const { store } = db
+    const c = await store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: null, assignedSalesId: null })
+    await store.updateConversation(c.id, { last_inbound_at: NOW.toISOString() })
+    await store.saveQualification(c.id, null, { _intake_step: step, contact_name: "Old" })
+    const send = (body: string, start = false) => handleChatIntake({
+      store, api, start, now: NOW, isTestNumber: async () => true,
+      pending: { conversationId: c.id, messageId: crypto.randomUUID(), body },
+    })
+    expect(await send(question, start)).toBe("catalogue")
+    expect(await send("dan beratnya")).toBe("catalogue")
+    expect(sent).toHaveLength(0)
+    expect((await store.getQualification(c.id))?.answers).not.toHaveProperty("contact_name")
+    expect(await send("halo")).toBe("handled")
+    expect(sent[0].body).toContain("Choose a language")
+    await send("3")
+    expect(sent[1].body).toBe("What is your full name?")
+    await send("Avi Test")
+    expect(sent[2].buttons?.[0].id).toBe("fsi_skip_email")
+  })
+
+  it.each([
     [7199, "Bali", "property"],
     [7200, "Bali", "language"],
     [26 * 3600, "halo", "language"],
@@ -73,6 +101,8 @@ describe("WhatsApp chat intake", () => {
       expect(sent.at(-1)?.buttons?.[0].id).toBe("fsi_kind_new")
       await send("New customer")
       expect(sent.at(-1)?.body).toContain("What do you need help with")
+      expect(await send("Saya butuh panel untuk rumah")).toBe("handled")
+      expect(sent.at(-1)?.body).toContain("Which city")
     }
   })
 

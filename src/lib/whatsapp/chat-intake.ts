@@ -126,7 +126,19 @@ function parseAnswer(step: Exclude<Step, "done">, body: string, choiceId: string
   return null
 }
 
-export type IntakeResult = "handled" | "complete" | "continue" | "blocked" | "handoff"
+// Questions must be routed before free-text intake fields can absorb them.
+function asksAboutProduct(text: string, step: Step | null) {
+  if (!text || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return false
+  if (/[?？¿]|型号|品牌|参数|多少钱|什么|多少/iu.test(text)
+    || /\b(?:apa|apakah|berapa|bagaimana|which|what|how|quel|quelle|qué|cuánto|ada gak|ada ga|bisa jelaskan|info|detail|bandingkan|beda|perbedaan)\b/iu.test(text)) return true
+  // A description of the project can legitimately contain equipment names.
+  const describingNeed = step === "need"
+  return /\b(?:produk|product[s]?|produit[s]?|productos?|katalog|catalog(?:ue)?|catálogo|merk|merek|brand|marque|marca|model|modèle|modelo|spek|specs?|spesifikasi|specifications?|caractéristiques|especificaciones|harga|price|prix|precio|jual|garansi|warranty|garantie|garantía)\b/iu.test(text)
+    || (!describingNeed && /产品|逆变器|电池|太阳能|\b(?:sunelix|powerwall|inverter|onduleur|inversor|baterai|batter(?:y|ies|ie)|batería|panel|panels|panneaux?|charger|mppt|lifepo4|cbe2000)\b/iu.test(text))
+    || /\b(?:fsi|ohu)-[\w-]+/iu.test(text)
+}
+
+export type IntakeResult = "catalogue" | "handled" | "complete" | "continue" | "blocked" | "handoff"
 
 export async function handleChatIntake(input: {
   store: WaStore
@@ -159,7 +171,9 @@ export async function handleChatIntake(input: {
     return sent.result.ok ? "handled" : "blocked"
   }
   const restart = raw._closed === true || input.start || pending.sessionExpired || (greeting && (testNumber || (step && step !== "done")))
-  if (!customer && !pending.mediaId && !restart && (!step || step === "done")) return "continue"
+  const direct = testNumber && !greeting && !pending.choiceId && !pending.mediaId &&
+    (asksAboutProduct(text, step) || (raw._catalogue_test && !restart) || (!step && !restart))
+  if (!direct && !customer && !pending.mediaId && !restart && (!step || step === "done")) return "continue"
 
   if (customer?.kind === "ambiguous" || /^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
     await store.updateConversation(conversation.id, { mode: "human", ai_pending_since: null })
@@ -172,6 +186,16 @@ export async function handleChatIntake(input: {
       content: { type: "text", body: languageOf(answers) === "zh" ? "FSI 团队会在这里回复您。" : languageOf(answers) === "es" ? "Un miembro del equipo de FSI te responderá aquí." : languageOf(answers) === "fr" ? "Un membre de l'équipe FSI vous répondra ici." : languageOf(answers) === "en" ? "An FSI team member will reply here." : "Tim FSI akan membalas Anda di sini." },
       sender: { type: "bot" }, now })
     return "handoff"
+  }
+
+  if (direct) {
+    // Keep follow-ups in the same discussion. "Halo" clears this state and starts a full test.
+    const prior = raw._catalogue_test && !restart ? raw : { _session_start: pending.messageId }
+    await store.saveQualification(conversation.id, conversation.lead_id, {
+      ...prior, ...(!restart && answers.preferred_language ? { preferred_language: answers.preferred_language } : {}),
+      _catalogue_test: true, _intake_step: "done",
+    })
+    return "catalogue"
   }
 
   // Live chats use the agent for discovery and support. The scripted questionnaire is for registered testers.

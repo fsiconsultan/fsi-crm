@@ -14,6 +14,7 @@ export type ReplyDeps = {
   store: WaStore
   api: CloudApi | null
   // null until OPENAI_API_KEY and OPENAI_MODEL are set.
+  catalogueTest?: boolean
   customerHistory?: string
   model: ChatModel | null
   // The global switch is read at run start and again just before sending.
@@ -123,6 +124,7 @@ export async function answerInbound(pending: PendingReply, deps: ReplyDeps, dept
       const { reply, handoffRequested, stopped } = await runAgent({
         store,
         model,
+        catalogueTest: deps.catalogueTest,
         customerHistory: deps.customerHistory,
         conversation: current,
         now: deps.now(),

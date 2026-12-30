@@ -138,7 +138,7 @@ export async function POST(request: Request) {
             intakeResult = "blocked"
             console.error("Could not process WhatsApp chat intake", error)
           } finally {
-            if (claimedTestNumber && intakeResult !== "handled") {
+            if (claimedTestNumber && intakeResult !== "handled" && intakeResult !== "catalogue") {
               await admin.from("wa_flow_test_numbers").update({ armed: true }).eq("wa_id", claimedTestNumber)
             }
           }
@@ -146,10 +146,10 @@ export async function POST(request: Request) {
         // The customer's answer comes first; the staff notification follows it.
         if (intakeResult === "blocked") await store.updateConversation(item.conversationId, { ai_pending_since: null })
         let schedule = liveCustomer && intakeResult === "handled"
-        if (intakeResult === "continue" || intakeResult === "complete") {
-          const outcome = await answerInbound(item, { ...deps, customerHistory })
+        if (intakeResult === "continue" || intakeResult === "complete" || intakeResult === "catalogue") {
+          const outcome = await answerInbound(item, { ...deps, customerHistory, catalogueTest: intakeResult === "catalogue" })
           if (liveCustomer) await syncContact(admin, store, item.conversationId).catch(() => console.error("Contact sync failed"))
-          schedule = outcome === "sent"
+          schedule = outcome === "sent" && intakeResult !== "catalogue"
         }
         if (schedule) {
           const [last] = await store.listMessages(item.conversationId, 1)

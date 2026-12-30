@@ -49,6 +49,7 @@ function toChat(message: Message): ChatMessage | null {
 // send. It does not send anything itself; reply.ts does that.
 export async function runAgent(input: {
   store: WaStore
+  catalogueTest?: boolean
   customerHistory?: string
   model: ChatModel
   conversation: Conversation
@@ -84,7 +85,7 @@ export async function runAgent(input: {
   const latestInbound = [...history].reverse().find((message) => message.direction === "inbound")
   const keyword = input.runtime?.settings.handover_keywords.find((entry) =>
     entry.trim() && latestInbound?.body?.toLocaleLowerCase().includes(entry.trim().toLocaleLowerCase()))
-  if (keyword) {
+  if (keyword && !input.catalogueTest) {
     await requestHumanHandoff(ctx, { reason: `Customer used the configured handover keyword: ${keyword}` })
     const language = cleanAnswers(qualification?.answers).preferred_language || detectedLanguage(latestInbound?.body)
     const settings = input.runtime?.settings
@@ -107,6 +108,10 @@ export async function runAgent(input: {
         question: latestInbound?.body ?? "",
       }),
     },
+    ...(input.catalogueTest ? [{
+      role: "system" as const,
+      content: "Read-only WhatsApp catalogue test. Answer the latest product question directly using the official FSI catalogue rules. Do not run intake, collect customer data, offer bookings or claim to take actions. Ask only for a product clarification if needed.",
+    }] : []),
     ...history.map(toChat).filter((m): m is ChatMessage => m !== null),
   ]
 
@@ -119,7 +124,7 @@ export async function runAgent(input: {
       required: ["rule_id"], additionalProperties: false,
     },
   } : null
-  const specs = [...TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters })), ...(suggestionTool ? [suggestionTool] : [])]
+  const specs = input.catalogueTest ? [] : [...TOOLS.map(({ name, description, parameters }) => ({ name, description, parameters })), ...(suggestionTool ? [suggestionTool] : [])]
 
   // A person took over during the run: stop before doing anything else. The AI's
   // own handoff also sets mode human; that only counts once someone is named.
@@ -133,7 +138,7 @@ export async function runAgent(input: {
     if (left < MIN_MODEL_TIME_MS) throw new OutOfTimeError()
     const reply = await model.complete({ messages, tools: specs, timeoutMs: left - MIN_MODEL_TIME_MS / 2 })
 
-    if (reply.toolCalls.length === 0) {
+    if (input.catalogueTest || reply.toolCalls.length === 0) {
       return { reply: reply.content?.trim() || null, handoffRequested: ctx.handoffRequested, stopped: false }
     }
     if (await takenOver()) return { reply: null, handoffRequested: ctx.handoffRequested, stopped: true }

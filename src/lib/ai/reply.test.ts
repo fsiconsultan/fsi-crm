@@ -50,6 +50,18 @@ function deps(db: ReturnType<typeof createMemoryStore>, model: ReplyDeps["model"
 }
 
 describe("AI reply", () => {
+  it("answers a catalogue test without offering CRM tools or collecting contact details", async () => {
+    const db = createMemoryStore()
+    const pending = await receive(db, "Berapa berat FSI-6K-SPL?")
+    const { model, calls } = fakeModel([{ content: "17 kg" }])
+    const { api, sent } = fakeApi()
+    expect(await answerInbound(pending, { ...deps(db, model, api), catalogueTest: true })).toBe("sent")
+    expect(calls[0].tools).toEqual([])
+    expect(calls[0].messages[1].content).toContain("Read-only WhatsApp catalogue test")
+    expect(sent[0].body).toBe("17 kg")
+    expect(db.leads).toHaveLength(0)
+  })
+
   it("keeps messages from the previous WhatsApp session out of the model context", async () => {
     const db = createMemoryStore()
     await receive(db, "Old project", "wamid.old")
