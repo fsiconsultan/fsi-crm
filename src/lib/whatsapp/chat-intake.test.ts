@@ -50,6 +50,32 @@ describe("WhatsApp chat intake", () => {
     }
   })
 
+  it("asks every contact question on each test restart, including after completion or skipping email", async () => {
+    const { db, api, sent } = setup()
+    const { store } = db
+    const conversation = await store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: 42, assignedSalesId: null })
+    await store.updateConversation(conversation.id, { last_inbound_at: NOW.toISOString() })
+    await store.saveQualification(conversation.id, 42, {
+      _intake_step: "done", contact_name: "Avi", contact_email: "old@example.com", customer_kind: "existing",
+    })
+    const send = (body: string, start = false, sessionExpired = false) => handleChatIntake({
+      store, api, start, now: NOW, isTestNumber: async () => true,
+      pending: { conversationId: conversation.id, messageId: crypto.randomUUID(), body, sessionExpired },
+    })
+    for (const trigger of ["Hi", "armed", "expired", "Halo"]) {
+      await send(trigger, trigger === "armed", trigger === "expired")
+      expect(sent.at(-1)?.body).toContain("Choose a language")
+      await send("3")
+      expect(sent.at(-1)?.body).toBe("What is your full name?")
+      await send("Avi Test")
+      expect(sent.at(-1)?.buttons?.[0].id).toBe("fsi_skip_email")
+      await send(trigger === "armed" ? "new@example.com" : "Skip")
+      expect(sent.at(-1)?.buttons?.[0].id).toBe("fsi_kind_new")
+      await send("New customer")
+      expect(sent.at(-1)?.body).toContain("What do you need help with")
+    }
+  })
+
   it("starts with a language menu and saves each answer through to a CRM lead", async () => {
     const { db, api, sent } = setup()
     const conversation = await db.store.createConversation({ waId: "628117337379", profileName: "Avi", phoneNumberId: "phone", leadId: null, assignedSalesId: null })

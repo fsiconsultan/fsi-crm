@@ -131,6 +131,7 @@ export async function handleChatIntake(input: {
   pending: PendingReply
   start: boolean
   now: Date
+  isTestNumber?: () => Promise<boolean>
   saveEmail?: (leadId: number, email: string) => Promise<void>
 }): Promise<IntakeResult> {
   const { store, api, pending, now } = input
@@ -141,7 +142,8 @@ export async function handleChatIntake(input: {
   const answers = cleanAnswers(raw)
   const step = currentStep(raw)
   const greeting = /^(hi|hai|halo|hallo|hello|hey|bonjour|salut|hola|你好|您好)[!！.,，。\s👋]*$/iu.test((pending.body ?? "").trim())
-  const restart = input.start || pending.sessionExpired || (greeting && step && step !== "done")
+  const testNumber = (input.start || pending.sessionExpired || greeting) && await input.isTestNumber?.()
+  const restart = input.start || pending.sessionExpired || (greeting && (testNumber || (step && step !== "done")))
   if (!restart && (!step || step === "done")) return "continue"
 
   if (/^(人工|人工客服|客服|agente|asesor|hablar con una persona|human|agent|sales|person|admin|staf|staff|bicara dengan staf|talk to a person|talk to sales|conseiller|parler à une personne|parler a une personne)$/i.test((pending.body ?? "").trim())) {
@@ -162,7 +164,7 @@ export async function handleChatIntake(input: {
     if (!sent.result.ok) return "blocked"
     // Retain contact preferences and one prior snapshot, without feeding the previous project to the assistant.
     const { contact_name, contact_email, email_skipped, customer_kind } = answers
-    const contact = cleanAnswers({ contact_name, contact_email, email_skipped, customer_kind })
+    const contact = testNumber ? {} : cleanAnswers({ contact_name, contact_email, email_skipped, customer_kind })
     await store.saveQualification(conversation.id, conversation.lead_id, {
       ...contact, _intake_step: "language", _session_start: pending.messageId,
       _previous_answers: answers,

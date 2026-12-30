@@ -89,7 +89,7 @@ export function FlowTestNumbersCard({ numbers }: { numbers: string[] }) {
       <CardHeader id="flow-test-title" title="WhatsApp intake test numbers" meta="Admin and Developer only. Test the chat questions again from an existing conversation." />
       <form onSubmit={onSubmit} aria-labelledby="flow-test-title" className="flex flex-col gap-4">
         <Field label="Phone numbers" htmlFor="test_numbers" error={errors.test_numbers}
-          hint="One number per line, with country code or 08 prefix. Up to 20 numbers. Saving arms every number again; the next incoming text restarts the chat questions. Remove a number and save to stop testing it.">
+          hint="One number per line, with country code or 08 prefix. Up to 20 numbers. Saving restarts the flow on the next text for each number. While listed, send “Hi” to restart anytime. Every restart asks all questions, including name and optional email. Remove a number and save to stop testing it.">
           <textarea id="test_numbers" name="test_numbers" defaultValue={numbers.join("\n")}
             className={textareaClass} placeholder="08117337379" {...fieldAria("test_numbers", errors.test_numbers)} />
         </Field>

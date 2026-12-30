@@ -94,7 +94,7 @@ export async function POST(request: Request) {
           try {
             const conversation = await store.getConversation(item.conversationId)
             if (conversation?.mode === "bot") {
-              if (!item.inviteFlow && item.flowCandidate) {
+              if (item.flowCandidate) {
                 const { data, error } = await admin.from("wa_flow_test_numbers")
                   .update({ armed: false }).eq("wa_id", conversation.wa_id).eq("armed", true)
                   .select("wa_id").maybeSingle()
@@ -103,6 +103,14 @@ export async function POST(request: Request) {
               }
               intakeResult = await handleChatIntake({
                 store, api, pending: item, start: !!(item.inviteFlow || claimedTestNumber), now: new Date(),
+                isTestNumber: async () => {
+                  // "armed" only forces the next message to restart. Membership lasts until removal.
+                  if (claimedTestNumber) return true
+                  const { data, error } = await admin.from("wa_flow_test_numbers")
+                    .select("wa_id").eq("wa_id", conversation.wa_id).maybeSingle()
+                  if (error) console.error("Could not check WhatsApp test number", error)
+                  return !!data
+                },
                 saveEmail: async (leadId, email) => {
                   const updated = await admin.from("leads").update({ email }).eq("id", leadId).is("email", null)
                   if (updated.error) console.error("Could not save WhatsApp chat intake email", updated.error)
