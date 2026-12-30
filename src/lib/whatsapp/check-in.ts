@@ -21,8 +21,8 @@ export function sessionCopy(language?: string, body = "") {
   return copy.Indonesian
 }
 export const isCheckIn = (body: string | null) => Object.values(copy).some(([question]) => question === body)
-export const farewell = (body: string) => /^(?:sudah cukup|sudah selesai|tidak ada lagi|ga ada lagi|gak ada lagi|nggak ada lagi|cukup|selesai|stop|bye|that['’]s all|nothing else|no thanks|non merci|c'est tout|no gracias|eso es todo|不用了|没有了)(?:[ ,.]+(?:terima kasih|makasih|thanks|thank you))?[.!。\s🙏]*$/iu.test(body.trim())
-export const declined = (body: string) => /^(tidak|ga|gak|nggak|tidak ada|ga ada|gak ada|nggak ada|sudah|udah|no|nope|non|没有|不需要)(?:[ ,.]+(?:terima kasih|makasih|thanks|thank you|merci|gracias))?[.!。\s🙏]*$/iu.test(body.trim())
+export const farewell = (body: string) => /^(?:(?:(?:sudah|udah)[, ]+)?(?:(?:tidak|ga|gak|ngga|nggak) ada lagi|cukup|selesai)|(?:sudah|udah)[, ]+(?:tidak|ga|gak|ngga|nggak) ada|stop|bye|that['’]s all|nothing else|no thanks|non merci|c'est tout|no gracias|eso es todo|不用了|没有了)(?:[ ,.]+(?:terima kasih|makasih|thanks|thank you)(?: ya)?)?[.!。\s🙏]*$/iu.test(body.trim())
+export const declined = (body: string) => /^(tidak|ga|gak|nggak|tidak ada|ga ada|gak ada|ngga ada|nggak ada|sudah|udah|no|nope|non|没有|不需要)(?:[ ,.]+(?:terima kasih|makasih|thanks|thank you|merci|gracias))?[.!。\s🙏]*$/iu.test(body.trim())
 
 export type IdleJob = { conversationId: string; replyId: string }
 export async function checkIn(store: WaStore, api: CloudApi, job: IdleJob, now: Date) {

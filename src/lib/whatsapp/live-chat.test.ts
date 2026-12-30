@@ -88,6 +88,16 @@ describe("WhatsApp customer support", () => {
     expect(request).toHaveBeenCalledTimes(3)
   })
 
+  it.each(["udah ga ada", "udah, nggak ada lagi, makasih ya", "sudah cukup"])("closes on %s and suppresses any queued reminder", async body => {
+    const { store, c, api, receive } = await setup()
+    await store.saveQualification(c.id, null, { preferred_language: "Indonesian", _intake_step: "done" })
+    expect(await receive(body)).toBe("handled")
+    const [closing] = await store.listMessages(c.id, 1)
+    await checkIn(store, api, { conversationId: c.id, replyId: closing.id }, now)
+    expect(api.sendText).toHaveBeenCalledTimes(1)
+    expect((await store.getQualification(c.id))?.answers).toMatchObject({ _closed: true })
+  })
+
   it.each(["idle", "answered", "human", "expired"])("checks in once only when idle: %s", async state => {
     const { c, store, api, receive } = await setup()
     await store.saveQualification(c.id, null, { preferred_language: "Indonesian", _intake_step: "done" })
